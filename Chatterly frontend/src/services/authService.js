@@ -1,40 +1,140 @@
-import { USE_MOCK, ApiError, delay, notConnected } from "./api.js";
-import { currentUser } from "../data/mockData.js";
-
-// Simulated session: lives in memory and resets on refresh. Not a real login.
-let mockSession = null;
+import {
+  ApiError,
+  request,
+  saveTokens,
+  getAccessToken,
+  getRefreshToken,
+  clearTokens,
+  saveVerificationSession,
+  clearVerificationSession,
+} from "./api.js";
 
 export async function getCurrentUser() {
-  if (USE_MOCK) { await delay(250); return mockSession; }
-  throw notConnected("Loading the current user");
+  if (!getAccessToken() && !getRefreshToken()) return null;
+
+  return request("/api/auth/me/", {
+    auth: true,
+  });
 }
 
-export async function signIn({ email, password }) {
-  if (USE_MOCK) {
-    await delay();
-    if (!email || !password) throw new ApiError("Enter your email and password.", 400);
-    mockSession = { ...currentUser, email };
-    return mockSession;
-  }
-  throw notConnected("Signing in");
+export async function signUp(details) {
+  const data = await request("/api/auth/register/", {
+    method: "POST",
+    body: details,
+  });
+
+  // Store the restricted verification token and pending email separately.
+  // Do NOT save access/refresh tokens here because the user is still unverified.
+  saveVerificationSession({
+    verificationToken: data?.verification_token,
+    email: data?.user?.email || details.email,
+  });
+
+  return data;
 }
 
-export async function signUp({ name, email, password }) {
-  if (USE_MOCK) {
-    await delay();
-    if (!name || !email || !password) throw new ApiError("Fill in every field.", 400);
-    mockSession = { ...currentUser, name, email };
-    return mockSession;
+export async function requestVerificationCode({ channel = "email" } = {}) {
+  return request("/api/auth/verification/request/", {
+    method: "POST",
+    verificationAuth: true,
+    body: { channel },
+  });
+}
+
+export async function confirmVerificationCode({ channel = "email", code }) {
+  const data = await request("/api/auth/verification/confirm/", {
+    method: "POST",
+    verificationAuth: true,
+    body: { channel, code },
+  });
+
+  if (channel === "email") {
+    clearVerificationSession();
   }
-  throw notConnected("Creating an account");
+
+  return data;
+}
+
+export async function signIn({ identifier, password }) {
+  const data = await request("/api/auth/login/", {
+    method: "POST",
+    body: { identifier, password },
+  });
+
+  if (!data?.access || !data?.refresh || !data?.user) {
+    throw new ApiError("The server returned an incomplete login response.");
+  }
+
+  clearVerificationSession();
+  saveTokens({
+    access: data.access,
+    refresh: data.refresh,
+  });
+
+  return data.user;
 }
 
 export async function requestPasswordReset({ email }) {
-  if (USE_MOCK) { await delay(); return { email }; } // no email is actually sent
-  throw notConnected("Password reset");
+  return request("/api/auth/password/reset/request/", {
+    method: "POST",
+    body: { email },
+  });
+}
+
+export async function confirmPasswordReset({ email, code, new_password, confirm_password }) {
+  return request("/api/auth/password/reset/confirm/", {
+    method: "POST",
+    body: { email, code, new_password, confirm_password },
+  });
+}
+
+export async function changePassword({ current_password, new_password, confirm_password }) {
+  return request("/api/auth/password/change/", {
+    method: "POST",
+    auth: true,
+    body: { current_password, new_password, confirm_password },
+  });
+}
+
+export async function requestEmailChange({ new_email }) {
+  return request("/api/auth/email/change/request/", {
+    method: "POST",
+    auth: true,
+    body: { new_email },
+  });
+}
+
+export async function requestPhoneChange({ new_phone_number }) {
+  return request("/api/auth/phone/change/request/", {
+    method: "POST",
+    auth: true,
+    body: { new_phone_number },
+  });
+}
+
+export async function confirmContactChange({ channel, code }) {
+  return request("/api/auth/contact/change/confirm/", {
+    method: "POST",
+    auth: true,
+    body: { channel, code },
+  });
 }
 
 export async function signOut() {
-  if (USE_MOCK) { await delay(150); mockSession = null; return; }
-  throw notConnected("Signing out");
+  const refresh = getRefreshToken();
+
+  try {
+    if (refresh && getAccessToken()) {
+      await request("/api/auth/logout/", {
+        method: "POST",
+        auth: true,
+        body: { refresh },
+      });
+    }
+  } finally {
+    clearTokens();
+    clearVerificationSession();
+  }
 }
+
+export const forgetPassword = requestPasswordReset;

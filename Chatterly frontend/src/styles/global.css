@@ -84,3 +84,15 @@ ul, ol { list-style: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+@media (max-width: 900px) {
+  
+}
+@media (max-width: 560px) {
+  .btn {
+    width: 40px;
+   min-height: 30px;
+    padding: 0 6px;
+    border-radius: 8px;
+    font-weight: 700;
+}
+}

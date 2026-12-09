@@ -4,6 +4,8 @@ from rest_framework import generics, status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
+from .tasks import send_verification_code_task
+
 from .serializers import (
     RegisterSerializer, 
     ChangeEmailSerializer, 
@@ -12,23 +14,35 @@ from .serializers import (
     ChangePasswordSerializer, 
     PasswordResetConfirmSerializer, 
     PasswordResetRequestSerializer,
+    UserProfileSerializer,
 )
 
-# phase2
-from django.contrib.auth import authenticate, get_user_model, login, logout, update_session_auth_hash
-from django.db.models import Q
-from rest_framework.views import APIView
+from .authentication import (
+    VerificationToken,
+    VerificationJWTAuthentication,
+)
 
-from .models import VerificationCode
 from .verification import (
     create_verification_code,
     deliver_verification_code,
     verify_code,
 )
 
+# phase2
+from django.contrib.auth import authenticate, get_user_model, login, logout, update_session_auth_hash
+from django.contrib.auth.password_validation import validate_password
+from django.db.models import Q
+from rest_framework.views import APIView
+
+from .models import VerificationCode
+
+
+from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.exceptions import TokenError, InvalidToken
+
 # New
-from django.middleware.csrf import get_token
-from rest_framework.decorators import api_view, permission_classes
+
+# from rest_framework.decorators import api_view, permission_classes
 
 logger = logging.getLogger(__name__)
 
@@ -38,17 +52,55 @@ User = get_user_model()
 class RegisterView(generics.CreateAPIView):
     serializer_class = RegisterSerializer
     permission_classes = [AllowAny]
+    authentication_classes = []
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exeption=True)
+        serializer.is_valid(raise_exception=True)
 
         user = serializer.save()
 
+        verification_token = VerificationToken.for_user(user)
+        email_queued = True
+
+        code = create_verification_code(
+            user=user,
+            purpose=VerificationCode.Purpose.VERIFY_EMAIL,
+            channel=VerificationCode.Channel.EMAIL,
+            destination=user.email,
+        )
+
+        try:
+            send_verification_code_task.delay(
+                channel=VerificationCode.Channel.EMAIL,
+                destination=user.email,
+                code=code,
+                purpose=VerificationCode.Purpose.VERIFY_EMAIL,
+            )
+        except Exception:
+            email_queued = False
+            logger.exception("Failed to queue initial email verification code.")
+            VerificationCode.objects.filter(
+                user=user,
+                purpose=VerificationCode.Purpose.VERIFY_EMAIL,
+                channel=VerificationCode.Channel.EMAIL,
+                consumed_at__isnull=True,
+            ).update(consumed_at=timezone.now())
+
+        message = (
+            "Account created successfully. "
+            "A verification code has been sent to your email address."
+            if email_queued
+            else (
+                "Account created successfully, but we could not send the "
+                "verification email right now. Please request a new code."
+            )
+        )
+
         return Response(
             {
-                "message": ("Account created succssfully. ",
-                            "Email and phone verification are still required."),
+                "message": message,
+                "verification_token": str(verification_token),
                 "user": {
                     "id": user.pk,
                     "first_name": user.first_name,
@@ -58,30 +110,46 @@ class RegisterView(generics.CreateAPIView):
                     "phone_number": user.phone_number,
                     "email_verified": user.email_verified,
                     "phone_verified": user.phone_verified,
-
                 },
             },
             status=status.HTTP_201_CREATED,
         )
 
+
 class VerificationRequestView(APIView):
+    authentication_classes = [VerificationJWTAuthentication]
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        channel = request.data.get("channel", "").lower()
+        channel = str(request.data.get("channel", "")).strip().lower()
 
-        if channel == "email":
+        if channel == VerificationCode.Channel.EMAIL:
+            if request.user.email_verified:
+                return Response(
+                    {"error": "Your email address is already verified."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             destination = request.user.email
             purpose = VerificationCode.Purpose.VERIFY_EMAIL
-        elif channel == "sms":
+        elif channel == VerificationCode.Channel.SMS:
+            if not request.user.phone_number:
+                return Response(
+                    {"error": "No phone number is associated with this account."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if request.user.phone_verified:
+                return Response(
+                    {"error": "Your phone number is already verified."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             destination = request.user.phone_number
             purpose = VerificationCode.Purpose.VERIFY_PHONE
         else:
             return Response(
-                {"error": "Channel must be Email or SMS. "},
-
+                {"error": "Channel must be email or sms."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
         code = create_verification_code(
             user=request.user,
             purpose=purpose,
@@ -90,63 +158,104 @@ class VerificationRequestView(APIView):
         )
 
         try:
-            deliver_verification_code(
-                channel, destination, code, purpose
+            send_verification_code_task.delay(
+                channel=channel,
+                destination=destination,
+                code=code,
+                purpose=purpose,
             )
-
         except Exception:
-            # Avoid returning internal delivery details to clients.
+            logger.exception("Failed to queue verification code delivery.")
+
+            VerificationCode.objects.filter(
+                user=request.user,
+                purpose=purpose,
+                channel=channel,
+                consumed_at__isnull=True,
+            ).update(consumed_at=timezone.now())
+
             return Response(
-                {"error": "Could not deliver the verification code. "},
+                {"error": "Could not deliver the verification code."},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
-        return Response({
-            "message": "If delivery is configured, a verification code has been sent"
-        })
+
+        return Response(
+            {
+                "message": "Verification code delivery has been queued.",
+                "channel": channel,
+            },
+            status=status.HTTP_200_OK,
+        )
+
 
 class VerifyContactView(APIView):
+    authentication_classes = [VerificationJWTAuthentication]
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        channel = request.data.get("channel", "").lower()
+        channel = str(request.data.get("channel", "")).strip().lower()
         code = str(request.data.get("code", "")).strip()
 
-        if channel == "email":
+        if channel == VerificationCode.Channel.EMAIL:
+            if request.user.email_verified:
+                return Response(
+                    {"error": "Your email address is already verified."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             purpose = VerificationCode.Purpose.VERIFY_EMAIL
-        elif channel == "sms":
+        elif channel == VerificationCode.Channel.SMS:
+            if not request.user.phone_number:
+                return Response(
+                    {"error": "No phone number is associated with this account."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if request.user.phone_verified:
+                return Response(
+                    {"error": "Your phone number is already verified."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             purpose = VerificationCode.Purpose.VERIFY_PHONE
         else:
             return Response(
-                {"error": "Channel must be Email or SMS. "},
+                {"error": "Channel must be email or sms."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         if len(code) != 6 or not code.isdigit():
             return Response(
-                {"error": "Enter the six-digit verification code. "},
+                {"error": "Enter the six-digit verification code."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         verification, error = verify_code(
-            request.user, purpose, channel, code
+            user=request.user,
+            purpose=purpose,
+            channel=channel,
+            code=code,
         )
 
-        if error:
+        if error or verification is None:
             return Response(
-                {"error": error},
+                {"error": error or "Invalid verification code."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        if channel == "email":
+
+        if channel == VerificationCode.Channel.EMAIL:
             request.user.email_verified = True
-            request.user.save(update_fields=["email_verified"])
+            request.user.save(update_fields=["email_verified", "updated_at"])
         else:
             request.user.phone_verified = True
-            request.user.save(update_fields=["phone_verified"])
+            request.user.save(update_fields=["phone_verified", "updated_at"])
 
-        return Response({"message": "Contact verified successfully."})
+        return Response(
+            {"message": "Contact verified successfully."},
+            status=status.HTTP_200_OK,
+        )
+
 
 class LoginView(APIView):
     permission_classes = [AllowAny]
+    authentication_classes = []
 
     def post(self, request):
         identifier = str(request.data.get("identifier", "")).strip()
@@ -154,12 +263,12 @@ class LoginView(APIView):
 
         if not identifier or not password:
             return Response(
-                {"error": "Identifier and password are required. "},
+                {"error": "Email or username and password are required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         user = User.objects.filter(
-            Q(email__iexact=identifier) | Q(phone_number=identifier)
+            Q(email__iexact=identifier) | Q(username__iexact=identifier)
         ).first()
 
         authenticated_user = None
@@ -174,72 +283,88 @@ class LoginView(APIView):
         if authenticated_user is None:
             return Response(
                 {"error": "Invalid login details."},
-                status=status.HTTP_400_BAD_REQUEST
+                status=status.HTTP_400_BAD_REQUEST,
             )
-        if not (
-            authenticated_user.email_verified and authenticated_user.phone_verified
-        ):
+
+        if not authenticated_user.email_verified:
             return Response(
-                {"error": "Verify both your email and phone before logging in. "},
+                {"error": "Verify your email address before logging in."},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        login(request, authenticated_user)
-        return Response({
-             "message": "Login successful.",
-             "user": {
-                 "id": authenticated_user.pk,
-                 "first_name": authenticated_user.first_name,
-                 "last_name": authenticated_user.last_name,
-                 "username": authenticated_user.username,
-                 "email": authenticated_user.email,
-                 "phone_number": authenticated_user.phone_number,
-                 "email_verified": authenticated_user.email_verified,
-                 "phone_verified": authenticated_user.phone_verified,
-                 
-             },
-        })
+
+        refresh = RefreshToken.for_user(authenticated_user)
+        return Response(
+            {
+                "message": "Login successful.",
+                "access": str(refresh.access_token),
+                "refresh": str(refresh),
+                "user": {
+                    "id": authenticated_user.id,
+                    "username": authenticated_user.username,
+                    "email": authenticated_user.email,
+                    "phone_number": authenticated_user.phone_number,
+                    "first_name": authenticated_user.first_name,
+                    "last_name": authenticated_user.last_name,
+                    "email_verified": authenticated_user.email_verified,
+                    "phone_verified": authenticated_user.phone_verified,
+                },
+            },
+            status=status.HTTP_200_OK,
+        )
+
     
 class LogoutView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        logout(request)
-        return Response({
-            "message": "Logout successful. "
-        })
+        refresh_token = request.data.get("refresh")
+
+        if not refresh_token:
+            return Response(
+                {"detail": "Refresh token is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            token = RefreshToken(refresh_token)
+            if str(token.get("user_id")) != str(request.user.id):
+                return Response(
+                    {"detail": "This refresh token does not belong to the current user."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            token.blacklist()
+        except TokenError:
+            return Response(
+                {"detail": "The refresh token is invalid or expired."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(
+            {"message": "Logout successful."},
+            status=status.HTTP_200_OK,
+        )
+
 
 class CurrentUserView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        user = request.user
+        serializer = UserProfileSerializer(
+            request.user,
+            context={"request": request},
+        )
+        return Response(serializer.data, status=status.HTTP_200_OK)
 
-        return Response({
-            "id": user.pk,
-            "first_name": user.first_name,
-            "last_name": user.last_name,
-            "username": user.username,
-            "email": user.email,
-            "phone_number": user.phone_number,
-            "email_verified": user.email_verified,
-            "phone_verified": user.phone_verified,
-            "about": user.about,
-            "bio": user.bio,
-            "profile_picture": (
-                request.build_absolute_uri(user.profile_picture.url)
-                if user.profile_picture else None
-            ),
-            "created_at": user.created_at,
-            "updated_at": user.updated_at,
-        })
-        
-
-@api_view(["GET"])
-@permission_classes([AllowAny])
-def csrf_token_view(request):
-    return Response({
-        "csrfToken": get_token(request)
-    })
+    def patch(self, request):
+        serializer = UserProfileSerializer(
+            request.user,
+            data=request.data,
+            partial=True,
+            context={"request": request},
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data, status=status.HTTP_200_OK)
 
 
 
@@ -247,7 +372,10 @@ class ChangeEmailRequestView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        serializer = ChangeEmailSerializer(data=request.data)
+        serializer = ChangeEmailSerializer(
+            data=request.data,
+            context={"request": request},
+        )
         serializer.is_valid(raise_exception=True)
 
         new_email = serializer.validated_data["new_email"]
@@ -261,14 +389,14 @@ class ChangeEmailRequestView(APIView):
         )
 
         try:
-            deliver_verification_code(
+            send_verification_code_task.delay(
                 channel=VerificationCode.Channel.EMAIL,
                 destination=new_email,
                 code=code,
                 purpose=VerificationCode.Purpose.CHANGE_EMAIL,
             )
         except Exception:
-            logger.exception("Failed to send email_change verification code. ")
+            logger.exception("Failed to send email_change verification code.")
             VerificationCode.objects.filter(
                 user=request.user,
                 purpose=VerificationCode.Purpose.CHANGE_EMAIL,
@@ -278,55 +406,62 @@ class ChangeEmailRequestView(APIView):
             ).update(consumed_at=timezone.now())
 
             return Response(
-                {"detail": "Could not sent the verification code. Please try again."},
+                {"detail": "Could not send the verification code. Please try again."},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
-        return Response({
-            "detail": "A verification code has been sent to your new email address."
-        })
+
+        return Response(
+            {"detail": "A verification code has been sent to your new email address."},
+            status=status.HTTP_200_OK,
+        )
 
 
 class ChangePhoneRequestView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        serializer = ChangePhoneSerializer(data=request.data)
+        serializer = ChangePhoneSerializer(
+            data=request.data,
+            context={"request": request},
+        )
         serializer.is_valid(raise_exception=True)
 
         new_phone = serializer.validated_data["new_phone_number"]
 
         code = create_verification_code(
             user=request.user,
-            purpose = VerificationCode.Purpose.CHANGE_PHONE,
-            channel = VerificationCode.Chennel.SMS,
-            destination = new_phone,
-            target_value = new_phone,
+            purpose=VerificationCode.Purpose.CHANGE_PHONE,
+            channel=VerificationCode.Channel.SMS,
+            destination=new_phone,
+            target_value=new_phone,
         )
 
         try:
-            deliver_verification_code(
+            send_verification_code_task.delay(
                 channel=VerificationCode.Channel.SMS,
                 purpose=VerificationCode.Purpose.CHANGE_PHONE,
                 destination=new_phone,
                 code=code,
             )
         except Exception:
-            logger.exception("Failed to send phone-change verification code. ")
+            logger.exception("Failed to send phone-change verification code.")
             VerificationCode.objects.filter(
                 user=request.user,
                 purpose=VerificationCode.Purpose.CHANGE_PHONE,
-                channel = VerificationCode.Channel.SMS,
+                channel=VerificationCode.Channel.SMS,
                 target_value=new_phone,
                 consumed_at__isnull=True,
             ).update(consumed_at=timezone.now())
 
             return Response(
-                {"detail": "Could not send the verification code. Please try again. "},
+                {"detail": "Could not send the verification code. Please try again."},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
-        return Response({
-            "detail": "A verification has been sent to your new number."
-        })
+
+        return Response(
+            {"detail": "A verification code has been sent to your new number."},
+            status=status.HTTP_200_OK,
+        )
 
 
 class ConfirmContactChangeView(APIView):
@@ -339,12 +474,17 @@ class ConfirmContactChangeView(APIView):
         channel = serializer.validated_data["channel"]
         code = serializer.validated_data["code"]
 
-        if channel == "email":
-            purpose = VerificationCode.Purpose.CHANGE_EMAIL,
-            code_channel = VerificationCode.Channel.__or__
+        if channel == VerificationCode.Channel.EMAIL:
+            purpose = VerificationCode.Purpose.CHANGE_EMAIL
+            code_channel = VerificationCode.Channel.EMAIL
+        elif channel == VerificationCode.Channel.SMS:
+            purpose = VerificationCode.Purpose.CHANGE_PHONE
+            code_channel = VerificationCode.Channel.SMS
         else:
-            purpose = VerificationCode.Purpose.CHANGE_PHONE,
-            code_channel = VerificationCode.Channel.SMS,
+            return Response(
+                {"detail": "Channel must be Email or SMS. "},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         verification, error = verify_code(
             user=request.user,
@@ -353,9 +493,9 @@ class ConfirmContactChangeView(APIView):
             code=code,
         )
 
-        if error:
+        if error or verification is None:
             return Response(
-                {"detail": error},
+                {"detail": error or "Invalid verification code."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -369,7 +509,7 @@ class ConfirmContactChangeView(APIView):
 
         user = request.user
 
-        if channel == "email":
+        if channel == VerificationCode.Channel.EMAIL:
             if User.objects.filter(email__iexact=new_value).exclude(pk=user.pk).exists():
                 return Response(
                     {"detail": "That email address is already in use. "},
@@ -377,7 +517,7 @@ class ConfirmContactChangeView(APIView):
                 )
 
             user.email = new_value.lower()
-            user.mail_verified = True
+            user.email_verified = True
 
         else:
             if User.objects.filter(phone_number=new_value).exclude(pk=user.pk).exists():
@@ -392,10 +532,10 @@ class ConfirmContactChangeView(APIView):
         return Response({
             "detail": (
                 "Email address updated successfully."
-                if channel == "email"
+                if channel == VerificationCode.Channel.EMAIL
                 else "Phone number updated successfully."
             )
-        })
+        }, status=status.HTTP_200_OK)
 
 
 
@@ -430,52 +570,41 @@ class PasswordResetRequestView(APIView):
         serializer = PasswordResetRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        identifier = serializer.validated_data["identifier"].strip()
+        email = serializer.validated_data["email"]
+        user = User.objects.filter(email__iexact=email, is_active=True).first()
 
-        if "@" in identifier:
-            user = User.objects.filter(email__iexact=identifier).first()
-            channel = VerificationCode.Channel.EMAIL
-            destination_field = "email"
-        else:
-            user = User.objects.filter(phone_number=identifier).first()
-            channel = VerificationCode.Channel.SMS
-            destination_field = "phone_number"
-
-        # Always return the same public response to reduce account enumeration.
+        # Always return the same public response to prevent account enumeration.
         generic_response = {
             "detail": (
-                "If an account matches those details, a password-reset "
-                "code will be sent to the registered contact."
+                "If an account matches that email address, a password-reset "
+                "code has been sent."
             )
         }
 
         if user is None:
             return Response(generic_response, status=status.HTTP_200_OK)
 
-        destination = getattr(user, destination_field)
-
         try:
             code = create_verification_code(
                 user=user,
                 purpose=VerificationCode.Purpose.PASSWORD_RESET,
-                channel=channel,
-                destination=destination,
+                channel=VerificationCode.Channel.EMAIL,
+                destination=user.email,
             )
 
-            deliver_verification_code(
-                channel=channel,
-                destination=destination,
+            send_verification_code_task.delay(
+                channel=VerificationCode.Channel.EMAIL,
+                destination=user.email,
                 code=code,
                 purpose=VerificationCode.Purpose.PASSWORD_RESET,
             )
-
         except Exception:
             logger.exception("Failed to send password-reset verification code.")
 
             VerificationCode.objects.filter(
                 user=user,
                 purpose=VerificationCode.Purpose.PASSWORD_RESET,
-                channel=channel,
+                channel=VerificationCode.Channel.EMAIL,
                 consumed_at__isnull=True,
             ).update(consumed_at=timezone.now())
 
@@ -490,16 +619,11 @@ class PasswordResetConfirmView(APIView):
         serializer = PasswordResetConfirmSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        identifier = serializer.validated_data["identifier"].strip()
+        email = serializer.validated_data["email"]
         code = serializer.validated_data["code"]
         new_password = serializer.validated_data["new_password"]
 
-        if "@" in identifier:
-            user = User.objects.filter(email__iexact=identifier).first()
-            channel = VerificationCode.Channel.EMAIL
-        else:
-            user = User.objects.filter(phone_number=identifier).first()
-            channel = VerificationCode.Channel.SMS
+        user = User.objects.filter(email__iexact=email, is_active=True).first()
 
         # Use the same response for unknown accounts and invalid codes.
         invalid_response = Response(
@@ -510,10 +634,22 @@ class PasswordResetConfirmView(APIView):
         if user is None:
             return invalid_response
 
+        try:
+            validate_password(new_password, user=user)
+        except Exception as exc:
+            from django.core.exceptions import ValidationError
+
+            if isinstance(exc, ValidationError):
+                return Response(
+                    {"new_password": list(exc.messages)},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            raise
+
         verification, error = verify_code(
             user=user,
             purpose=VerificationCode.Purpose.PASSWORD_RESET,
-            channel=channel,
+            channel=VerificationCode.Channel.EMAIL,
             code=code,
         )
 
@@ -521,8 +657,10 @@ class PasswordResetConfirmView(APIView):
             return invalid_response
 
         user.set_password(new_password)
-        user.save(update_fields=["password"])
+        user.save(update_fields=["password", "updated_at"])
 
-        return Response({
-            "detail": "Password reset successfully. You can now log in."
-        })
+        return Response(
+            {"detail": "Password reset successfully. You can now log in."},
+            status=status.HTTP_200_OK,
+        )
+

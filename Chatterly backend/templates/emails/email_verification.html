@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Verify your Chatterly email</title>
+  </head>
+  <body
+    style="
+      margin: 0;
+      background: #f1f5f9;
+      font-family: Arial, sans-serif;
+      color: #172033;
+    "
+  >
+    <table
+      role="presentation"
+      width="100%"
+      cellpadding="0"
+      cellspacing="0"
+      style="padding: 36px 12px; background: #f1f5f9"
+    >
+      <tr>
+        <td align="center">
+          <table
+            role="presentation"
+            width="100%"
+            cellpadding="0"
+            cellspacing="0"
+            style="
+              max-width: 560px;
+              background: #fff;
+              border-radius: 18px;
+              overflow: hidden;
+            "
+          >
+            <tr>
+              <td
+                style="background: #111827; padding: 30px; text-align: center"
+              >
+                <div style="font-size: 30px; font-weight: 800; color: #fff">
+                  chatterly<span style="color: #818cf8">.</span>
+                </div>
+                <p style="margin: 8px 0 0; color: #cbd5e1; font-size: 13px">
+                  Your conversations. Your world.
+                </p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding: 34px 28px">
+                <p
+                  style="
+                    font-size: 12px;
+                    letter-spacing: 2px;
+                    font-weight: bold;
+                    color: #6366f1;
+                  "
+                >
+                  WELCOME TO CHATTERLY
+                </p>
+                <h1
+                  style="
+                    font-size: 27px;
+                    line-height: 1.3;
+                    margin: 12px 0;
+                    color: #111827;
+                  "
+                >
+                  Verify your email address
+                </h1>
+                <p style="font-size: 15px; line-height: 1.8; color: #4b5563">
+                  You're one step away from joining Chatterly. Enter the
+                  verification code below to confirm your email address and
+                  continue setting up your account.
+                </p>
+                <div
+                  style="
+                    margin: 26px 0;
+                    padding: 24px 12px;
+                    text-align: center;
+                    background: #eef2ff;
+                    border: 1px solid #c7d2fe;
+                    border-radius: 14px;
+                  "
+                >
+                  <p
+                    style="
+                      font-size: 12px;
+                      letter-spacing: 2px;
+                      font-weight: bold;
+                      color: #6366f1;
+                    "
+                  >
+                    YOUR VERIFICATION CODE
+                  </p>
+                  <div
+                    style="
+                      font-size: 36px;
+                      font-weight: 800;
+                      letter-spacing: 8px;
+                      color: #4338ca;
+                    "
+                  >
+                    {{ code }}
+                  </div>
+                  <p style="font-size: 13px; color: #6b7280">
+                    Expires in {{ expiry_minutes }} minutes
+                  </p>
+                </div>
+                <p style="font-size: 14px; line-height: 1.8; color: #4b5563">
+                  If you didn't create a Chatterly account, you can safely
+                  ignore this email. Never share your code with anyone.
+                </p>
+              </td>
+            </tr>
+            <tr>
+              <td
+                style="
+                  background: #f9fafb;
+                  border-top: 1px solid #e5e7eb;
+                  padding: 22px;
+                  text-align: center;
+                "
+              >
+                <p style="font-size: 12px; color: #6b7280">
+                  This is an automated email. Please do not reply.
+                </p>
+                <p style="font-size: 12px; color: #9ca3af">
+                  © {{ current_year }} Chatterly
+                </p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

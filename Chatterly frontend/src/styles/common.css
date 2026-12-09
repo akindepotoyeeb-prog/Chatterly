@@ -82,6 +82,24 @@
 .state-error .state-icon { background: var(--danger-soft); color: var(--danger); }
 .state p { max-width: 36ch; color: var(--text-muted); font-size: var(--text-sm); }
 
+@media (max-width: 900px) {
+
+}
+@media (max-width: 560px) {
+  .brand-mark {
+    width: 28px;
+    height: 28px;
+    
+    border-radius: 6px;
+    
+  }
+  img, svg {
+    display: block;
+    font-size: 10px;
+    max-width: 100%;
+}
+}
+
 @keyframes shimmer { to { background-position: -200% 0; } }
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes pop-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } }

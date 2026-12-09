@@ -10,19 +10,17 @@ import ArchivedPage from "./pages/ArchivedPage.jsx";
 import NewChatPage from "./pages/NewChatPage.jsx";
 import PrivacyPage from "./pages/PrivacyPage.jsx";
 import AppearancePage from "./pages/AppearancePage.jsx";
-import ForgotPassword from "./pages/ForgotPassword.jsx";
-import SignIn from "./pages/SignIn.jsx";
-import SignUp from "./pages/SignUp.jsx";
-import SplashScreen from "./pages/SplashScreen.jsx";
+import ForgotPassword from "./pages/auth_page/ForgotPassword.jsx";
+import SignIn from "./pages/auth_page/SignIn.jsx";
+import SignUp from "./pages/auth_page/SignUp.jsx";
+import SplashScreen from "./pages/auth_page/SplashScreen.jsx";
+import VerifyAccount from "./pages/auth_page/VerifyAccount.jsx";
 import "./styles/auth.css";
 import "./styles/workspace-pages.css";
 
 /**
  * PublicOnly keeps signed-in users out of the authentication screens.
  * ProtectedOnly prevents signed-out users from opening /app.
- *
- * These are frontend route guards, not backend security. Django must enforce
- * authentication and permissions when the backend is connected.
  */
 function PublicOnly({ children }) {
   const { isAuthenticated, loading } = useAuth();
@@ -42,7 +40,8 @@ export default function App() {
       <Route path="/" element={<SplashScreen />} />
       <Route path="/sign-in" element={<PublicOnly><SignIn /></PublicOnly>} />
       <Route path="/sign-up" element={<PublicOnly><SignUp /></PublicOnly>} />
-      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/verify-account" element={<PublicOnly><VerifyAccount /></PublicOnly>} />
+      <Route path="/forgot-password" element={<PublicOnly><ForgotPassword /></PublicOnly>} />
       <Route path="/app" element={<ProtectedOnly><Dashboard /></ProtectedOnly>} />
       <Route path="/app/contacts" element={<ProtectedOnly><ContactsPage /></ProtectedOnly>} />
       <Route path="/app/notifications" element={<ProtectedOnly><NotificationsPage /></ProtectedOnly>} />
@@ -57,4 +56,3 @@ export default function App() {
     </Routes>
   );
 }
-

@@ -1,14 +1,18 @@
 import secrets
 import os
 import requests
-from datetime import timedelta
+from datetime import timedelta, datetime
 
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
-from django.core.mail import send_mail
+from django.core.mail import send_mail, EmailMultiAlternatives
 from django.utils import timezone
 
 from .models import VerificationCode
+
+from django.template.loader import render_to_string
+
+from .sms_templates import get_sms_message
 
 
 CODE_EXPIRY_MINUTES = 10
@@ -93,57 +97,102 @@ def verify_code(user, purpose, channel, code):
     return verification, None
 
 
+
 def deliver_verification_code(channel, destination, code, purpose):
     """
     Deliver a code by email or print it to the development console for SMS.
 
     Replace the SMS development branch with a real SMS provider before launch.
     """
-
     if channel == VerificationCode.Channel.EMAIL:
-        sent = send_mail(
-            subject="Your Chatterly verification code",
-            message=(
-                f"Your Chatterly code is {code}. "
-                f"It expires in {CODE_EXPIRY_MINUTES} minutes. "
-                "If you did not request this code, ignore this email."
+        email_templates = {
+            VerificationCode.Purpose.VERIFY_EMAIL: (
+                "Verify your Chatterly email",
+                "emails/email_verification.html",
+                "Use this code to verify your email address and finish "
+                "setting up your Chatterly account.",
             ),
-            from_email=getattr(
-                settings,
-                "DEFAULT_FROM_EMAIL",
-                None,
+            VerificationCode.Purpose.CHANGE_EMAIL: (
+                "Confirm your new Chatterly email",
+                "emails/change_email_verification.html",
+                "Use this code to confirm the new email address for "
+                "your Chatterly account.",
             ),
-            recipient_list=[destination],
-            fail_silently=False,
+            VerificationCode.Purpose.PASSWORD_RESET: (
+                "Reset your Chatterly password",
+                "emails/email_password_reset_change.html",
+                "Use this code to continue resetting your password.",
+            ),
+        }
+
+        subject, template_name, message = email_templates.get(
+            purpose,
+            (
+                "Your Chatterly security code",
+                "emails/email_verification.html",
+                "Use this code to complete your requested action.",
+            ),
         )
 
-        if not sent:
-            raise RuntimeError("The verification email could not be sent.")
+        html_content = render_to_string(
+            template_name,
+            {
+                "code": code,
+                "expiry_minutes": CODE_EXPIRY_MINUTES,
+                "current_year": datetime.now().year,
+            },
+        )
+
+        text_content = (
+            f"{subject}\n\n{message}\n\n"
+            f"Your code is: {code}\n"
+            f"It expires in {CODE_EXPIRY_MINUTES} minutes.\n\n"
+            "If you did not request this, ignore this email.\n"
+            "This is an automated email. Please do not reply."
+        )
+
+        email = EmailMultiAlternatives(
+            subject=subject,
+            body=text_content,
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            to=[destination],
+        )
+        email.attach_alternative(html_content, "text/html")
+        email.send(fail_silently=False)
 
     elif channel == VerificationCode.Channel.SMS:
         api_key = os.getenv("TERMII_API_KEY")
-        base_url = os.getenv("TERMII_BASE_URL", "https://api.ng.termii.com",).rstrip("/")
+        base_url = os.getenv(
+            "TERMII_BASE_URL",
+            "https://api.ng.termii.com",
+        ).rstrip("/")
         sender_id = os.getenv("TERMII_SENDER_ID")
 
         if not api_key or not sender_id:
             raise RuntimeError(
                 "Termii API key and sender ID must be configured."
             )
+
+        sms_message = get_sms_message(
+            purpose=purpose,
+            code=code,
+            expiry_minutes=CODE_EXPIRY_MINUTES,
+        )
+
         response = requests.post(
             f"{base_url}/api/sms/send",
             json={
                 "api_key": api_key,
-                "to": destination,
+                "to": destination.lstrip("+"),
                 "from": sender_id,
-                "sms": (
-                    f"Your Chatterly verification code is {code}. "
-                    f"It expires in {CODE_EXPIRY_MINUTES} minutes."
-                ),
+                "sms": sms_message,
                 "type": "plain",
                 "channel": "generic",
             },
-            timeout=20
+            timeout=20,
         )
 
         response.raise_for_status()
 
+    else:
+        raise ValueError("Unsupported verification channel.")

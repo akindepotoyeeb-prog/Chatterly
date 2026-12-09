@@ -1,38 +1,59 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import * as authService from "../services/authService.js";
 
-/*
- * Auth state lives in memory only. Passwords and tokens are never written to
- * localStorage. With the future Django backend, the session should travel in an
- * HttpOnly cookie that the browser manages, so this file never touches a token.
- * Today the sign-in is a simulation: no real account or session exists.
- */
+/* User state is held in memory; JWTs are managed by authService in sessionStorage. */
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
+  const refreshUser = useCallback(async () => {
+    try {
+      const currentUser = await authService.getCurrentUser();
+      setUser(currentUser);
+      return currentUser;
+    } catch {
+      setUser(null);
+      return null;
+    }
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     authService
       .getCurrentUser()
-      .then((u) => !cancelled && setUser(u))
-      .catch(() => !cancelled && setUser(null))
-      .finally(() => !cancelled && setLoading(false));
-    return () => { cancelled = true; };
+      .then((u) => {
+        if (!cancelled) setUser(u);
+      })
+      .catch(() => {
+        if (!cancelled) setUser(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    const handleSessionExpired = () => {
+      if (!cancelled) setUser(null);
+    };
+
+    window.addEventListener("auth:expired", handleSessionExpired);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("auth:expired", handleSessionExpired);
+    };
   }, []);
 
   const signIn = useCallback(async (credentials) => {
-    const u = await authService.signIn(credentials);
-    setUser(u);
-    return u;
+    const authenticatedUser = await authService.signIn(credentials);
+    setUser(authenticatedUser);
+    return authenticatedUser;
   }, []);
 
   const signUp = useCallback(async (details) => {
-    const u = await authService.signUp(details);
-    setUser(u);
-    return u;
+    // Registration creates an unverified account and issues a restricted
+    // verification token—do NOT set authenticated user state here.
+    return authService.signUp(details);
   }, []);
 
   const signOut = useCallback(async () => {
@@ -41,8 +62,17 @@ export function AuthProvider({ children }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, setUser, loading, isAuthenticated: Boolean(user), signIn, signUp, signOut }),
-    [user, loading, signIn, signUp, signOut]
+    () => ({
+      user,
+      setUser,
+      loading,
+      isAuthenticated: Boolean(user),
+      refreshUser,
+      signIn,
+      signUp,
+      signOut,
+    }),
+    [user, loading, refreshUser, signIn, signUp, signOut]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

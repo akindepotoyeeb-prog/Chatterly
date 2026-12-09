@@ -5,7 +5,6 @@ from .views import (
     VerifyContactView, 
     LoginView, 
     LogoutView, 
-    csrf_token_view, 
     CurrentUserView,
     ChangeEmailRequestView,
     ChangePhoneRequestView,
@@ -14,6 +13,7 @@ from .views import (
     PasswordResetRequestView,
     PasswordResetConfirmView,
 )
+from rest_framework_simplejwt.views import TokenRefreshView
 
 urlpatterns = [
     path(
@@ -47,9 +47,9 @@ urlpatterns = [
         name="current-user"
         ),
     path(
-        "csrf/", 
-        csrf_token_view, 
-        name="csrf-token"
+        "token/refresh/", 
+        TokenRefreshView.as_view(), 
+        name="token-refresh"
         ),
     path(
         "email/change/request/",
@@ -82,3 +82,4 @@ urlpatterns = [
         name="password-reset-confirm",
     ),
     ]
+

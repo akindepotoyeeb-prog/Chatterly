@@ -19,6 +19,7 @@
   --on-accent: #ffffff;
   --accent-soft: #e0e7ff;
   --cyan: #06b6d4;
+  --auth-topBg: #e0e7ff;
 
   /* Status */
   --danger: #dc2626;
@@ -86,6 +87,8 @@
   --accent-strong-hover: #c7d2fe;
   --on-accent: #1e1b4b;
   --accent-soft: #312e81;
+  --auth-topBg:  #292c68;
+
 
   --danger: #f87171;
   --danger-soft: #3b1518;
