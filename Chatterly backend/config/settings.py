@@ -10,10 +10,13 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 import os
+import sys
 import requests
 from dotenv import load_dotenv
 from django.conf import settings
 from datetime import timedelta
+
+from celery.schedules import crontab
 
 from pathlib import Path
 
@@ -42,6 +45,7 @@ ALLOWED_HOSTS = [
 # Application definition
 
 INSTALLED_APPS = [
+    'daphne',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -50,10 +54,10 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
 
     # Third-party apps
+    'channels',
     'rest_framework',
     'corsheaders',
     'rest_framework_simplejwt.token_blacklist',
-
 
     # Our apps
     'accounts',
@@ -61,8 +65,10 @@ INSTALLED_APPS = [
     'conversations',
     'messaging',
     'notifications',
+    'statuses',
 
 ]
+
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
@@ -93,6 +99,8 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = 'config.wsgi.application'
+ASGI_APPLICATION = 'config.asgi.application'
+
 
 
 # Database
@@ -145,6 +153,8 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
 STATIC_URL = 'static/'
+MEDIA_URL = '/media/'
+MEDIA_ROOT = BASE_DIR / 'media'
 
 
 # Email
@@ -168,10 +178,20 @@ REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'rest_framework_simplejwt.authentication.JWTAuthentication',
     ),
+    'DEFAULT_THROTTLE_CLASSES': (
+        'rest_framework.throttling.ScopedRateThrottle',
+    ),
+    'DEFAULT_THROTTLE_RATES': {
+        'contact_discovery': '10/hour',
+    },
     # 'DEFAULT_FILTER_BACKENDS': [
     #     'django_filters.rest_framework.DjangoFilterBackend',
     # ],
 }
+
+# Contact Discovery 
+CONTACT_DISCOVERY_PEPPER = os.getenv("CONTACT_DISCOVERY_PEPPER", "")
+
 
 # Email configuration
 EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
@@ -208,6 +228,21 @@ CELERY_RESULT_SERIALIZER = 'json'
 
 CELERY_TIMEZONE = "Africa/Lagos"
 CELERY_ENABLE_UTC = True
+
+CELERY_BEAT_SCHEDULE = {
+    "cleanup-expired-statuses-every-15-mins": {
+        "task": "statuses.tasks.cleanup_expired_statuses_task",
+        "schedule": crontab(minute="*/15"),
+    },
+    "cleanup-orphaned-message-media-daily": {
+        "task": "messaging.tasks.cleanup_orphaned_message_media_task",
+        "schedule": crontab(hour=3, minute=0),
+    },
+}
+
+
+
+
 # CELERY_BROKER_TRANSPORT_OPTIONS = {
 #     'visibility_timeout': 3600,  # 1 hour
 #     'retry_policy': {
@@ -218,3 +253,38 @@ CELERY_ENABLE_UTC = True
 #     },
 # }
 # CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
+
+REDIS_URL = os.getenv("REDIS_URL", os.getenv("CELERY_BROKER_URL", "redis://127.0.0.1:6379/0"))
+
+# if "test" in sys.argv:
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": REDIS_URL,
+    }
+}
+
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": "channels_redis.core.RedisChannelLayer",
+        "CONFIG": {
+            "hosts": [REDIS_URL],
+        },
+    }
+}
+# import sys
+
+if "test" in sys.argv:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        }
+    }
+    CHANNEL_LAYERS = {
+        "default": {
+            "BACKEND": "channels.layers.InMemoryChannelLayer",
+        }
+    }
+    CELERY_TASK_ALWAYS_EAGER = True
+    CELERY_TASK_EAGER_PROPAGATES = True
+

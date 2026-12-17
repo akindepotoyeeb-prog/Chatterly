@@ -2,6 +2,8 @@
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
+from .discovery import MAX_DISCOVERY_ITEMS
+from .models import UserPrivacySettings
 
 import re
 
@@ -308,4 +310,50 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
                 "confirm_password": "The passwords do not match."
             })
 
+        return attrs
+
+
+class UserPrivacySettingsSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = UserPrivacySettings
+        fields = [
+            "email_visibility",
+            "phone_visibility",
+            "profile_photo_visibility",
+            "about_visibility",
+            "online_status_visibility",
+            "last_seen_visibility",
+            "allow_email_discovery",
+            "allow_phone_discovery",
+            "allow_friend_requests",
+            "updated_at",
+        ]
+        read_only_fields = ["updated_at"]
+
+
+class ContactDiscoveryRequestSerializer(serializers.Serializer):
+    phone_numbers = serializers.ListField(
+        child=serializers.CharField(max_length=32),
+        required=False,
+        default=list,
+        max_length=MAX_DISCOVERY_ITEMS,
+    )
+    emails = serializers.ListField(
+        child=serializers.EmailField(max_length=254),
+        required=False,
+        default=list,
+        max_length=MAX_DISCOVERY_ITEMS,
+    )
+
+    def validate(self, attrs):
+        phones = attrs.get("phone_numbers") or []
+        emails = attrs.get("emails") or []
+        if not phones and not emails:
+            raise serializers.ValidationError(
+                "Provide at least one phone number or email address to discover contacts."
+            )
+        if len(phones) + len(emails) > MAX_DISCOVERY_ITEMS:
+            raise serializers.ValidationError(
+                f"You can check at most {MAX_DISCOVERY_ITEMS} contacts per request."
+            )
         return attrs

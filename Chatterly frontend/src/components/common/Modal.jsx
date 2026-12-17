@@ -6,6 +6,11 @@ import { X } from "lucide-react";
 export default function Modal({ open, title, onClose, children, footer }) {
   const titleId = useId();
   const dialogRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -14,7 +19,9 @@ export default function Modal({ open, title, onClose, children, footer }) {
     document.body.style.overflow = "hidden";
     dialogRef.current?.focus();
 
-    const onKeyDown = (e) => e.key === "Escape" && onClose();
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") onCloseRef.current?.();
+    };
     document.addEventListener("keydown", onKeyDown);
 
     return () => {
@@ -22,16 +29,31 @@ export default function Modal({ open, title, onClose, children, footer }) {
       document.body.style.overflow = previousOverflow;
       previouslyFocused?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
   return createPortal(
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={dialogRef}>
+    <div
+      className="modal-backdrop"
+      onMouseDown={(e) => e.target === e.currentTarget && onCloseRef.current?.()}
+    >
+      <div
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        ref={dialogRef}
+      >
         <div className="modal-head">
           <h3 id={titleId}>{title}</h3>
-          <button className="icon-btn" onClick={onClose} aria-label="Close dialog">
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => onCloseRef.current?.()}
+            aria-label="Close dialog"
+          >
             <X size={20} />
           </button>
         </div>
@@ -39,6 +61,6 @@ export default function Modal({ open, title, onClose, children, footer }) {
         {footer && <div className="modal-foot">{footer}</div>}
       </div>
     </div>,
-    document.body
+    document.body,
   );
 }

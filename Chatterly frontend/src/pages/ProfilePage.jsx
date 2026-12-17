@@ -1,26 +1,62 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
+  AtSign,
+  Calendar,
   Camera,
   CheckCircle2,
+  Eye,
+  Lock,
   Mail,
+  Palette,
   Phone,
+  RotateCcw,
   Save,
   Send,
   ShieldAlert,
-  UserRound,
+  ShieldCheck,
+  Trash2,
 } from "lucide-react";
+
 import WorkspacePage from "./WorkspacePage.jsx";
+import Avatar from "../components/common/Avatar.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { useToast } from "../context/ToastContext.jsx";
-import { updateProfile } from "../services/profileService.js";
+import {
+  getPrivacySettings,
+  updateProfile,
+} from "../services/profileService.js";
 import {
   confirmContactChange,
   requestEmailChange,
   requestPhoneChange,
 } from "../services/authService.js";
 
+const VISIBILITY_LABELS = {
+  everyone: "Everyone",
+  friends: "Friends only",
+  nobody: "Nobody",
+};
+
+function formatVisibility(value) {
+  if (!value) return "Friends only";
+  return VISIBILITY_LABELS[value] || value;
+}
+
+function formatMemberSince(iso) {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString([], { month: "long", year: "numeric" });
+}
+
+
 function ProfileFormContent({ user, setUser, refreshUser }) {
   const toast = useToast();
+  const navigate = useNavigate();
+  const fileInputRef = useRef(null);
+
+  const initialAvatar = user?.profile_picture || user?.avatar || "";
 
   // Profile fields
   const [firstName, setFirstName] = useState(user?.first_name || "");
@@ -29,10 +65,11 @@ function ProfileFormContent({ user, setUser, refreshUser }) {
   const [about, setAbout] = useState(user?.about || "");
   const [bio, setBio] = useState(user?.bio || "");
   const [avatarFile, setAvatarFile] = useState(null);
-  const [avatarPreview, setAvatarPreview] = useState(
-    user?.profile_picture || "",
-  );
+  const [avatarPreview, setAvatarPreview] = useState(initialAvatar);
   const [savingProfile, setSavingProfile] = useState(false);
+
+  // Privacy summary so user knows who can see their profile fields
+  const [privacy, setPrivacy] = useState(null);
 
   // Optional Phone Add / Change + OTP state
   const [newPhone, setNewPhone] = useState("");
@@ -46,14 +83,66 @@ function ProfileFormContent({ user, setUser, refreshUser }) {
   const [emailCode, setEmailCode] = useState("");
   const [emailBusy, setEmailBusy] = useState(false);
 
+  useEffect(() => {
+    let cancelled = false;
+    getPrivacySettings()
+      .then((data) => {
+        if (!cancelled) setPrivacy(data);
+      })
+      .catch(() => {
+        /* Non-blocking: privacy summary badges will gracefully fallback */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (avatarPreview && avatarPreview.startsWith("blob:")) {
+        URL.revokeObjectURL(avatarPreview);
+      }
+    };
+  }, [avatarPreview]);
+
   const displayName =
     `${firstName} ${lastName}`.trim() || username || "Chatterly User";
+
+  const isDirty =
+    firstName.trim() !== (user?.first_name || "") ||
+    lastName.trim() !== (user?.last_name || "") ||
+    username.trim() !== (user?.username || "") ||
+    about.trim() !== (user?.about || "") ||
+    bio.trim() !== (user?.bio || "") ||
+    Boolean(avatarFile);
 
   function handleAvatarChange(event) {
     const file = event.target.files?.[0];
     if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      toast.showToast("Please select a valid image file.", "error");
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      toast.showToast("Image must be smaller than 5 MB.", "error");
+      return;
+    }
+
     setAvatarFile(file);
     setAvatarPreview(URL.createObjectURL(file));
+  }
+
+  function handleDiscardChanges() {
+    setFirstName(user?.first_name || "");
+    setLastName(user?.last_name || "");
+    setUsername(user?.username || "");
+    setAbout(user?.about || "");
+    setBio(user?.bio || "");
+    setAvatarFile(null);
+    setAvatarPreview(initialAvatar);
+    if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
   async function handleSaveProfile(event) {
@@ -81,9 +170,9 @@ function ProfileFormContent({ user, setUser, refreshUser }) {
 
       setUser(updated);
       setAvatarFile(null);
-      if (updated?.profile_picture) {
-        setAvatarPreview(updated.profile_picture);
-      }
+      const nextPic = updated?.profile_picture || updated?.avatar || "";
+      if (nextPic) setAvatarPreview(nextPic);
+      if (fileInputRef.current) fileInputRef.current.value = "";
       toast.showToast("Profile updated successfully.", "success");
     } catch (err) {
       toast.showToast(err?.message || "Could not update profile.", "error");
@@ -218,108 +307,243 @@ function ProfileFormContent({ user, setUser, refreshUser }) {
       setEmailBusy(false);
     }
   }
+  const memberSince = formatMemberSince(user?.created_at);
 
   return (
-    <div className="profile-layout">
-      <section className="workspace-card profile-preview">
-        <div
-          className="profile-avatar-large"
-          style={
-            avatarPreview
-              ? {
-                  backgroundImage: `url(${avatarPreview})`,
-                  backgroundSize: "cover",
-                  backgroundPosition: "center",
-                  color: "transparent",
-                }
-              : undefined
-          }
-        >
-          {displayName.slice(0, 1).toUpperCase()}
+    <div className="profile-layout-v2">
+      {/* Left Identity Summary Card */}
+      <aside className="workspace-card profile-identity-card">
+
+        {/* <aside>      */}
+
+      
+        <div className="profile-banner-accent" aria-hidden="true" />
+
+        <div className="profile-avatar-block">
+          <div className="profile-avatar-ring">
+            <Avatar
+              name={displayName}
+              src={avatarPreview || null}
+              size="xl"
+              online
+            />
+          </div>
+
+          <div className="profile-avatar-actions">
+            <label className="secondary-action profile-upload-trigger">
+              <Camera size={14} />
+              <span>{avatarPreview ? "Change photo" : "Upload photo"}</span>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleAvatarChange}
+                className="sr-only"
+              />
+            </label>
+
+            {avatarFile && (
+              <button
+                type="button"
+                className="secondary-action"
+                onClick={() => {
+                  setAvatarFile(null);
+                  setAvatarPreview(initialAvatar);
+                  if (fileInputRef.current) fileInputRef.current.value = "";
+                }}
+                aria-label="Discard selected photo"
+              >
+                <Trash2 size={14} />
+              </button>
+            )}
+          </div>
+          {avatarFile && (
+            <small className="profile-unsaved-hint">
+              New photo staged — click Save profile to apply
+            </small>
+          )}
         </div>
 
-        <label
-          className="secondary-action"
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "0.45rem",
-            cursor: "pointer",
-            marginTop: "0.5rem",
-          }}
-        >
-          <Camera size={15} />
-          Change photo
-          <input
-            type="file"
-            accept="image/*"
-            onChange={handleAvatarChange}
-            style={{ display: "none" }}
-          />
-        </label>
 
+        
         <h2>{displayName}</h2>
-        <p>@{username || "username"}</p>
-        <p>{user?.email}</p>
 
-        <span className="profile-demo-badge">
-          <UserRound size={14} />{" "}
-          {user?.email_verified ? "Verified account" : "Unverified email"}
-        </span>
+        <span className="profile-handle">@{username || "username"}</span>
+        
+        <div className="profile-badges-row">
+          <span className="profile-pill profile-pill-online">
+            <span className="profile-status-dot" aria-hidden="true" /> Active now
+          </span>
 
-        <p>{about || bio || "Add a short introduction about yourself."}</p>
-      </section>
+          {user?.email_verified ? (
+            <span className="profile-pill profile-pill-verified">
+              <CheckCircle2 size={13} /> Verified email
+            </span>
+          ) : (
+            <span className="profile-pill profile-pill-warning">
+              <ShieldAlert size={13} /> Unverified email
+            </span>
+          )}
 
-      <div style={{ display: "grid", gap: "1.25rem" }}>
+          {user?.phone_number && (
+            <span
+              className={`profile-pill ${user?.phone_verified ? "profile-pill-verified" : "profile-pill-warning"}`}
+            >
+              {user?.phone_verified ? (
+                <CheckCircle2 size={13} />
+              ) : (
+                <ShieldAlert size={13} />
+              )}
+              {user?.phone_verified ? "Phone verified" : "Phone unverified"}
+            </span>
+          )}
+
+        </div>
+
+        {about && (
+          <div className="profile-status-callout">
+            <span>{about}</span>
+          </div>
+        )}
+
+        <p className="profile-bio-preview">
+          {bio || "Add a short bio so friends know a bit more about you."}
+        </p>
+
+        <div className="profile-meta-list">
+          {user?.email && (
+            <div className="profile-meta-item">
+              <Mail size={15} />
+              <div>
+                <strong>{user.email}</strong>
+                <small>
+                  Visible to: {formatVisibility(privacy?.email_visibility)}
+                </small>
+              </div>
+            </div>
+          )}
+
+          {user?.phone_number && (
+            <div className="profile-meta-item">
+              <Phone size={15} />
+              <div>
+                <strong>{user.phone_number}</strong>
+                <small>
+                  Visible to: {formatVisibility(privacy?.phone_visibility)}
+                </small>
+              </div>
+            </div>
+          )}
+          
+          <div className="profile-meta-item">
+            <Eye size={15} />
+            <div>
+              <strong>Profile photo &amp; about</strong>
+              <small>
+                Photo: {formatVisibility(privacy?.profile_photo_visibility)} ·{" "}
+                About: {formatVisibility(privacy?.about_visibility)}
+              </small>
+            </div>
+          </div>
+
+          {memberSince && (
+            <div className="profile-meta-item">
+              <Calendar size={15} />
+              <div>
+                <strong>Member since {memberSince}</strong>
+                <small>Chatterly verified account</small>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="profile-quick-links">
+          <button
+            type="button"
+            className="secondary-action profile-privacy-link"
+            onClick={() => navigate("/app/privacy")}
+          >
+            <ShieldCheck size={15} /> Privacy &amp; visibility
+          </button>
+          <button
+            type="button"
+            className="secondary-action profile-privacy-link"
+            onClick={() => navigate("/app/appearance")}
+          >
+            <Palette size={15} /> Theme &amp; appearance
+          </button>
+        </div>
+      </aside>
+
+      {/* Right Forms Column */}
+      <div className="profile-forms-column">
         <form
-          className="workspace-card profile-form"
+          className="workspace-card profile-form-card"
           onSubmit={handleSaveProfile}
         >
-          <h2>Profile information</h2>
+          <div className="profile-card-header">
+            <div>
+              <h2>Public profile details</h2>
+              <p>
+                Your name and username help friends find and recognize you on
+                Chatterly.
+              </p>
+            </div>
+            {isDirty && (
+              <span className="profile-dirty-badge">Unsaved changes</span>
+            )}
+          </div>
 
-          <label>
-            First name
-            <input
-              type="text"
-              value={firstName}
-              onChange={(e) => setFirstName(e.target.value)}
-              required
-              maxLength={150}
-            />
-          </label>
+          <div className="profile-field-grid">
+            <label>
+              First name
+              <input
+                type="text"
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+                required
+                maxLength={150}
+              />
+            </label>
 
-          <label>
-            Last name
-            <input
-              type="text"
-              value={lastName}
-              onChange={(e) => setLastName(e.target.value)}
-              required
-              maxLength={150}
-            />
-          </label>
+            <label>
+              Last name
+              <input
+                type="text"
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+                required
+                maxLength={150}
+              />
+            </label>
+          </div>
 
-          <label>
-            Username
-            <input
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              required
-              maxLength={150}
-            />
-          </label>
+          <div className="profile-field-grid">
+            <label>
+              Username
+              <div className="profile-input-icon-wrap">
+                <AtSign size={14} aria-hidden="true" />
+                <input
+                  type="text"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  required
+                  maxLength={150}
+                />
+              </div>
+            </label>
 
-          <label>
-            About
-            <input
-              type="text"
-              value={about}
-              onChange={(e) => setAbout(e.target.value)}
-              maxLength={255}
-              placeholder="Available, at work, etc."
-            />
-          </label>
+            <label>
+              About status
+              <input
+                type="text"
+                value={about}
+                onChange={(e) => setAbout(e.target.value)}
+                maxLength={255}
+                placeholder="Available, at work, etc."
+              />
+            </label>
+          </div>
 
           <label>
             Bio
@@ -328,196 +552,227 @@ function ProfileFormContent({ user, setUser, refreshUser }) {
               value={bio}
               onChange={(e) => setBio(e.target.value)}
               maxLength={500}
-              placeholder="A little about you..."
+              placeholder="Write a brief introduction about yourself..."
             />
+            <span className="profile-char-count">{bio.length}/500</span>
           </label>
 
-          <button
-            className="primary-action"
-            type="submit"
-            disabled={savingProfile}
-          >
-            <Save size={16} />
-            {savingProfile ? "Saving…" : "Save profile"}
-          </button>
+          <div className="profile-form-actions">
+            {isDirty && (
+              <button
+                type="button"
+                className="secondary-action"
+                onClick={handleDiscardChanges}
+                disabled={savingProfile}
+              >
+                <RotateCcw size={15} /> Reset
+              </button>
+            )}
+            <button
+              className="primary-action"
+              type="submit"
+              disabled={savingProfile || !isDirty}
+            >
+              <Save size={15} />
+              {savingProfile ? "Saving changes…" : "Save profile"}
+            </button>
+          </div>
         </form>
 
-        {/* Optional Phone Number & SMS OTP Verification */}
-        <section className="workspace-card profile-form">
-          <h2>
-            <Phone
-              size={17}
-              style={{ marginRight: 6, verticalAlign: "middle" }}
-            />
-            Phone number (optional)
-          </h2>
-          <p style={{ fontSize: "0.9rem", opacity: 0.85 }}>
-            Current phone:{" "}
-            <strong>{user?.phone_number || "Not added yet"}</strong>{" "}
-            {user?.phone_number &&
-              (user?.phone_verified ? (
-                <span style={{ color: "#10b981", marginLeft: 6 }}>
-                  <CheckCircle2 size={14} style={{ verticalAlign: "middle" }} />{" "}
-                  Verified
+        <div className="profile-contact-grid">
+          {/* Email Address Change & OTP Verification */}
+          <section className="workspace-card profile-form-card">
+            <div className="profile-card-header">
+              <div>
+                <h2>
+                  <Mail size={16} /> Email address
+                </h2>
+                <p>Used for account sign-in, recovery, and alerts.</p>
+              </div>
+            </div>
+
+            <div className="profile-current-contact">
+              <span>{user?.email || "No email set"}</span>
+              {user?.email_verified ? (
+                <span className="profile-pill profile-pill-verified">
+                  <CheckCircle2 size={12} /> Verified
                 </span>
               ) : (
-                <span style={{ color: "#f59e0b", marginLeft: 6 }}>
-                  <ShieldAlert size={14} style={{ verticalAlign: "middle" }} />{" "}
-                  Unverified
+                <span className="profile-pill profile-pill-warning">
+                  <ShieldAlert size={12} /> Unverified
                 </span>
-              ))}
-          </p>
+              )}
+            </div>
 
-          {!phoneOtpStep ? (
-            <form
-              onSubmit={handleRequestPhoneOtp}
-              style={{ display: "grid", gap: "0.75rem" }}
-            >
-              <label>
-                {user?.phone_number ? "New phone number" : "Add phone number"}
-                <input
-                  type="tel"
-                  placeholder="e.g. 08012345678 or +2348012345678"
-                  value={newPhone}
-                  onChange={(e) => setNewPhone(e.target.value)}
-                  required
-                />
-              </label>
-              <button
-                className="secondary-action"
-                type="submit"
-                disabled={phoneBusy}
+            {!emailOtpStep ? (
+              <form
+                className="profile-subform"
+                onSubmit={handleRequestEmailOtp}
               >
-                <Send size={15} />
-                {phoneBusy ? "Sending SMS code…" : "Send SMS verification code"}
-              </button>
-            </form>
-          ) : (
-            <form
-              onSubmit={handleConfirmPhoneOtp}
-              style={{ display: "grid", gap: "0.75rem" }}
-            >
-              <label>
-                Enter 6-digit SMS code sent to {newPhone}
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  placeholder="123456"
-                  value={phoneCode}
-                  onChange={(e) =>
-                    setPhoneCode(e.target.value.replace(/\D/g, ""))
-                  }
-                  required
-                />
-              </label>
-              <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
-                <button
-                  className="primary-action"
-                  type="submit"
-                  disabled={phoneBusy}
-                >
-                  {phoneBusy ? "Verifying…" : "Verify phone number"}
-                </button>
+                <label>
+                  New email address
+                  <input
+                    type="email"
+                    placeholder="new-email@example.com"
+                    value={newEmail}
+                    onChange={(e) => setNewEmail(e.target.value)}
+                    required
+                  />
+                </label>
                 <button
                   className="secondary-action"
-                  type="button"
-                  onClick={() => {
-                    setPhoneOtpStep(false);
-                    setPhoneCode("");
-                  }}
+                  type="submit"
+                  disabled={emailBusy || !newEmail.trim()}
                 >
-                  Cancel
+                  <Send size={14} />
+                  {emailBusy ? "Sending code…" : "Send verification code"}
                 </button>
-              </div>
-            </form>
-          )}
-        </section>
-
-        {/* Email Address Change & OTP Verification */}
-        <section className="workspace-card profile-form">
-          <h2>
-            <Mail
-              size={17}
-              style={{ marginRight: 6, verticalAlign: "middle" }}
-            />
-            Email address
-          </h2>
-          <p style={{ fontSize: "0.9rem", opacity: 0.85 }}>
-            Current email: <strong>{user?.email}</strong>{" "}
-            {user?.email_verified && (
-              <span style={{ color: "#10b981", marginLeft: 6 }}>
-                <CheckCircle2 size={14} style={{ verticalAlign: "middle" }} />{" "}
-                Verified
-              </span>
+              </form>
+            ) : (
+              <form
+                className="profile-subform"
+                onSubmit={handleConfirmEmailOtp}
+              >
+                <label>
+                  6-digit code sent to <strong>{newEmail}</strong>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    placeholder="123456"
+                    value={emailCode}
+                    onChange={(e) =>
+                      setEmailCode(e.target.value.replace(/\D/g, ""))
+                    }
+                    required
+                  />
+                </label>
+                <div className="profile-inline-actions">
+                  <button
+                    className="primary-action"
+                    type="submit"
+                    disabled={emailBusy}
+                  >
+                    {emailBusy ? "Verifying…" : "Confirm email"}
+                  </button>
+                  <button
+                    className="secondary-action"
+                    type="button"
+                    onClick={() => {
+                      setEmailOtpStep(false);
+                      setEmailCode("");
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
             )}
-          </p>
+          </section>
 
-          {!emailOtpStep ? (
-            <form
-              onSubmit={handleRequestEmailOtp}
-              style={{ display: "grid", gap: "0.75rem" }}
-            >
-              <label>
-                New email address
-                <input
-                  type="email"
-                  placeholder="new-email@example.com"
-                  value={newEmail}
-                  onChange={(e) => setNewEmail(e.target.value)}
-                  required
-                />
-              </label>
-              <button
-                className="secondary-action"
-                type="submit"
-                disabled={emailBusy}
+          {/* Optional Phone Number & SMS OTP Verification */}
+          <section className="workspace-card profile-form-card">
+            <div className="profile-card-header">
+              <div>
+                <h2>
+                  <Phone size={16} /> Phone number
+                </h2>
+                <p>
+                  Optional — helps friends find you via contact discovery.
+                </p>
+              </div>
+            </div>
+
+            <div className="profile-current-contact">
+              <span>{user?.phone_number || "Not added yet"}</span>
+              {user?.phone_number &&
+                (user?.phone_verified ? (
+                  <span className="profile-pill profile-pill-verified">
+                    <CheckCircle2 size={12} /> Verified
+                  </span>
+                ) : (
+                  <span className="profile-pill profile-pill-warning">
+                    <ShieldAlert size={12} /> Unverified
+                  </span>
+                ))}
+            </div>
+
+            {!phoneOtpStep ? (
+              <form
+                className="profile-subform"
+                onSubmit={handleRequestPhoneOtp}
               >
-                <Send size={15} />
-                {emailBusy ? "Sending code…" : "Send email verification code"}
-              </button>
-            </form>
-          ) : (
-            <form
-              onSubmit={handleConfirmEmailOtp}
-              style={{ display: "grid", gap: "0.75rem" }}
-            >
-              <label>
-                Enter 6-digit code sent to {newEmail}
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  placeholder="123456"
-                  value={emailCode}
-                  onChange={(e) =>
-                    setEmailCode(e.target.value.replace(/\D/g, ""))
-                  }
-                  required
-                />
-              </label>
-              <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
-                <button
-                  className="primary-action"
-                  type="submit"
-                  disabled={emailBusy}
-                >
-                  {emailBusy ? "Verifying…" : "Confirm new email"}
-                </button>
+                <label>
+                  {user?.phone_number
+                    ? "Update phone number"
+                    : "Add phone number"}
+                  <input
+                    type="tel"
+                    placeholder="e.g. 08012345678 or +2348012345678"
+                    value={newPhone}
+                    onChange={(e) => setNewPhone(e.target.value)}
+                    required
+                  />
+                </label>
                 <button
                   className="secondary-action"
-                  type="button"
-                  onClick={() => {
-                    setEmailOtpStep(false);
-                    setEmailCode("");
-                  }}
+                  type="submit"
+                  disabled={phoneBusy || !newPhone.trim()}
                 >
-                  Cancel
+                  <Send size={14} />
+                  {phoneBusy ? "Sending SMS…" : "Send SMS code"}
                 </button>
-              </div>
-            </form>
-          )}
-        </section>
+              </form>
+            ) : (
+              <form
+                className="profile-subform"
+                onSubmit={handleConfirmPhoneOtp}
+              >
+                <label>
+                  6-digit SMS code sent to <strong>{newPhone}</strong>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    placeholder="123456"
+                    value={phoneCode}
+                    onChange={(e) =>
+                      setPhoneCode(e.target.value.replace(/\D/g, ""))
+                    }
+                    required
+                  />
+                </label>
+                <div className="profile-inline-actions">
+                  <button
+                    className="primary-action"
+                    type="submit"
+                    disabled={phoneBusy}
+                  >
+                    {phoneBusy ? "Verifying…" : "Verify phone"}
+                  </button>
+                  <button
+                    className="secondary-action"
+                    type="button"
+                    onClick={() => {
+                      setPhoneOtpStep(false);
+                      setPhoneCode("");
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
+        </div>
+
+        <div className="profile-security-footnote">
+          <Lock size={14} />
+          <span>
+            Email and phone visibility are strictly enforced on the server
+            according to your privacy preferences.
+          </span>
+        </div>
       </div>
     </div>
   );
@@ -529,7 +784,7 @@ export default function ProfilePage() {
   return (
     <WorkspacePage
       title="My profile"
-      subtitle="Manage the information shown to your contacts"
+      subtitle="Manage your personal details, avatar, and verified contact channels"
       active="/app/profile"
     >
       <ProfileFormContent
@@ -541,3 +796,4 @@ export default function ProfilePage() {
     </WorkspacePage>
   );
 }
+

@@ -11,6 +11,8 @@ from rest_framework.test import APITestCase
 
 from .models import VerificationCode
 
+from friends.models import FriendRequest, UserBlock
+
 User = get_user_model()
 
 # Create your tests here.
@@ -251,3 +253,94 @@ class AuthenticationFlowTests(APITestCase):
             format="json",
         )
         self.assertEqual(patch_res.status_code, status.HTTP_200_OK)
+
+
+class PrivacyAndContactDiscoveryTests(APITestCase):
+    def setUp(self):
+        self.alice = User.objects.create_user(
+            username="alice_priv",
+            email="alice.priv@example.com",
+            phone_number="+2348011111111",
+            first_name="Alice",
+            last_name="Priv",
+            password="StrongPassword123!",
+            email_verified=True,
+            phone_verified=True,
+            about="Alice about text",
+        )
+        self.bob = User.objects.create_user(
+            username="bob_priv",
+            email="bob.priv@example.com",
+            phone_number="+2348022222222",
+            first_name="Bob",
+            last_name="Priv",
+            password="StrongPassword123!",
+            email_verified=True,
+            phone_verified=True,
+            about="Bob private about",
+        )
+
+    def test_privacy_visibility_controls_exposed_profile_fields(self):
+        self.client.force_authenticate(user=self.bob)
+        patch_res = self.client.patch(
+            "/api/auth/privacy/",
+            {
+                "email_visibility": "nobody",
+                "phone_visibility": "friends",
+                "about_visibility": "friends",
+            },
+            format="json",
+        )
+        self.assertEqual(patch_res.status_code, status.HTTP_200_OK)
+
+        # Stranger (Alice) cannot see Bob's email, phone, or about
+        self.client.force_authenticate(user=self.alice)
+        stranger_view = self.client.get(f"/api/auth/users/{self.bob.id}/")
+        self.assertEqual(stranger_view.status_code, status.HTTP_200_OK)
+        self.assertIsNone(stranger_view.data["email"])
+        self.assertIsNone(stranger_view.data["phone_number"])
+        self.assertEqual(stranger_view.data["about"], "")
+
+        # Become friends -> Alice can see phone & about, still not email
+        FriendRequest.objects.create(
+            sender=self.alice,
+            receiver=self.bob,
+            status=FriendRequest.Status.ACCEPTED,
+        )
+        friend_view = self.client.get(f"/api/auth/users/{self.bob.id}/")
+        self.assertIsNone(friend_view.data["email"])
+        self.assertEqual(friend_view.data["phone_number"], "+2348022222222")
+        self.assertEqual(friend_view.data["about"], "Bob private about")
+
+    def test_blocked_user_cannot_view_profile(self):
+        UserBlock.objects.create(blocker=self.bob, blocked=self.alice)
+        self.client.force_authenticate(user=self.alice)
+        res = self.client.get(f"/api/auth/users/{self.bob.id}/")
+        self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_keyed_hmac_contact_discovery_respects_opt_out(self):
+        self.client.force_authenticate(user=self.alice)
+        res = self.client.post(
+            "/api/auth/contacts/discover/",
+            {
+                "phone_numbers": ["08022222222", "+2348099999999"],
+                "emails": ["unknown@example.com"],
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(res.data["count"], 1)
+        self.assertEqual(res.data["results"][0]["username"], "bob_priv")
+        self.assertEqual(res.data["results"][0]["matched_via"], "phone")
+
+        # Bob disables phone discovery
+        self.bob.privacy_settings.allow_phone_discovery = False
+        self.bob.privacy_settings.save(update_fields=["allow_phone_discovery"])
+
+        res_opt_out = self.client.post(
+            "/api/auth/contacts/discover/",
+            {"phone_numbers": ["08022222222"]},
+            format="json",
+        )
+        self.assertEqual(res_opt_out.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_opt_out.data["count"], 0)    

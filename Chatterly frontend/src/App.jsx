@@ -15,6 +15,7 @@ import SignIn from "./pages/auth_page/SignIn.jsx";
 import SignUp from "./pages/auth_page/SignUp.jsx";
 import SplashScreen from "./pages/auth_page/SplashScreen.jsx";
 import VerifyAccount from "./pages/auth_page/VerifyAccount.jsx";
+import StatusPage from "./pages/StatusPage.jsx";
 import "./styles/auth.css";
 import "./styles/workspace-pages.css";
 
@@ -50,6 +51,7 @@ export default function App() {
       <Route path="/app/help" element={<ProtectedOnly><HelpPage /></ProtectedOnly>} />
       <Route path="/app/archived" element={<ProtectedOnly><ArchivedPage /></ProtectedOnly>} />
       <Route path="/app/new-chat" element={<ProtectedOnly><NewChatPage /></ProtectedOnly>} />
+      <Route path="/app/status" element={<ProtectedOnly><StatusPage /></ProtectedOnly>} />
       <Route path="/app/privacy" element={<ProtectedOnly><PrivacyPage /></ProtectedOnly>} />
       <Route path="/app/appearance" element={<ProtectedOnly><AppearancePage /></ProtectedOnly>} />
       <Route path="*" element={<Navigate to="/" replace />} />

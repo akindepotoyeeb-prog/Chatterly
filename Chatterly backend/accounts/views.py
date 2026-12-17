@@ -40,6 +40,18 @@ from .models import VerificationCode
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.exceptions import TokenError, InvalidToken
 
+# Privacy, public & contactDiscovery
+from django.shortcuts import get_object_or_404
+from .discovery import discover_contacts_for_user
+from .privacy import build_public_profile_payload, get_or_create_privacy_settings
+from .serializers import (
+    ContactDiscoveryRequestSerializer,
+    UserPrivacySettingsSerializer,
+)
+
+# WebSocket import
+from .ws_auth import issue_ws_ticket
+
 # New
 
 # from rest_framework.decorators import api_view, permission_classes
@@ -664,3 +676,67 @@ class PasswordResetConfirmView(APIView):
             status=status.HTTP_200_OK,
         )
 
+class PrivacySettingsView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        privacy = get_or_create_privacy_settings(request.user)
+        return Response(UserPrivacySettingsSerializer(privacy).data)
+
+    def patch(self, request):
+        privacy = get_or_create_privacy_settings(request.user)
+        serializer = UserPrivacySettingsSerializer(
+            privacy,
+            data=request.data,
+            partial=True,
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+
+class PublicUserProfileView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, user_id: int):
+        target_user = get_object_or_404(
+            User.objects.select_related("privacy_settings"),
+            id=user_id,
+            is_active=True,
+            email_verified=True,
+        )
+        payload = build_public_profile_payload(
+            target_user=target_user,
+            viewer=request.user,
+            request=request,
+        )
+        return Response(payload)
+
+
+class ContactDiscoveryView(APIView):
+    permission_classes = [IsAuthenticated]
+    throttle_scope = "contact_discovery"
+
+    def post(self, request):
+        serializer = ContactDiscoveryRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        matches = discover_contacts_for_user(
+            viewer=request.user,
+            phone_numbers=serializer.validated_data.get("phone_numbers", []),
+            emails=serializer.validated_data.get("emails", []),
+            request=request,
+        )
+        return Response({"results": matches, "count": len(matches)})
+
+class WebSocketTicketView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        if not request.user.email_verified:
+            return Response(
+                {"detail": "Verify your email address before connecting."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        payload = issue_ws_ticket(request.user.id)
+        return Response(payload, status=status.HTTP_201_CREATED)

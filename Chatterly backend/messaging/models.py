@@ -63,6 +63,7 @@ class Message(models.Model):
         ]
         indexes = [
             models.Index(fields=["conversation", "-created_at", "-id"]),
+            models.Index(fields=["conversation", "message_type", "-created_at"]),
             models.Index(fields=["sender", "-created_at"]),
         ]
 
@@ -95,8 +96,16 @@ class MessageAttachment(models.Model):
     file_name = models.CharField(max_length=255, blank=True)
     file_size = models.PositiveBigIntegerField(default=0)
     mime_type = models.CharField(max_length=120, blank=True)
+    width = models.PositiveIntegerField(null=True, blank=True)
+    height = models.PositiveIntegerField(null=True, blank=True)
     duration_seconds = models.PositiveIntegerField(null=True, blank=True)
+    waveform = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["message", "attachment_type"]),
+        ]
 
     def __str__(self):
         return f"Attachment({self.attachment_type} for {self.message_id})"
@@ -115,14 +124,54 @@ class MessageReaction(models.Model):
     )
     emoji = models.CharField(max_length=32)
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["message", "user", "emoji"],
-                name="unique_message_user_emoji_reaction",
+                fields=["message", "user"],
+                name="unique_message_user_reaction",
             ),
         ]
+        indexes = [
+            models.Index(fields=["message", "-updated_at"]),
+        ]
+
+
+class PinnedMessage(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    conversation = models.ForeignKey(
+        "conversations.Conversation",
+        on_delete=models.CASCADE,
+        related_name="pinned_messages",
+    )
+    message = models.ForeignKey(
+        Message,
+        on_delete=models.CASCADE,
+        related_name="pin_entries",
+    )
+    pinned_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pinned_messages",
+    )
+    pinned_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["conversation", "message"],
+                name="unique_pinned_message_per_conversation",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["conversation", "-pinned_at"]),
+        ]
+
+    def __str__(self):
+        return f"PinnedMessage(conv={self.conversation_id}, msg={self.message_id})"
 
 
 class MessageReceipt(models.Model):

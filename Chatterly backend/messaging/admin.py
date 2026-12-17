@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Message, MessageAttachment, MessageHiddenForUser, MessageReaction, MessageReceipt
+from .models import Message, MessageAttachment, MessageHiddenForUser, MessageReaction, MessageReceipt, PinnedMessage
 
 
 @admin.register(Message)
@@ -16,3 +16,4 @@ class MessageReceiptAdmin(admin.ModelAdmin):
 admin.site.register(MessageAttachment)
 admin.site.register(MessageReaction)
 admin.site.register(MessageHiddenForUser)
+admin.site.register(PinnedMessage)

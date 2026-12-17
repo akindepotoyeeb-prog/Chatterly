@@ -7,10 +7,15 @@ from django.db.models import Q
 class Notification(models.Model):
     class Type(models.TextChoices):
         FRIEND_REQUEST_RECEIVED = "friend_request_received", "Friend request received"
+
         FRIEND_REQUEST_ACCEPTED = "friend_request_accepted", "Friend request accepted"
         NEW_MESSAGE = "new_message", "New message"
+        MESSAGE_REACTION = "message_reaction", "Message reaction"
         GROUP_MEMBER_ADDED = "group_member_added", "Group member added"
         GROUP_ROLE_CHANGED = "group_role_changed", "Group role changed"
+        STATUS_REPLY = "status_reply", "Status reply"
+        STATUS_REACTION = "status_reaction", "Status reaction"
+        NEW_FRIEND_STATUS = "new_friend_status", "New friend status"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     recipient = models.ForeignKey(

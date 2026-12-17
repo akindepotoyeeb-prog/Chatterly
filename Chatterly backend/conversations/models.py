@@ -88,6 +88,8 @@ class ConversationParticipant(models.Model):
     last_read_message_id = models.UUIDField(null=True, blank=True)
     last_read_at = models.DateTimeField(null=True, blank=True)
     is_muted = models.BooleanField(default=False)
+    is_archived = models.BooleanField(default=False)
+    archived_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints = [
@@ -98,8 +100,10 @@ class ConversationParticipant(models.Model):
         ]
         indexes = [
             models.Index(fields=["user", "is_active"]),
+            models.Index(fields=["user", "is_active", "is_archived"]),
             models.Index(fields=["conversation", "is_active", "role"]),
         ]
+
 
     def __str__(self):
         return f"Participant(conv={self.conversation_id}, user={self.user_id}, role={self.role})"

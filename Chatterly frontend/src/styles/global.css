@@ -89,10 +89,9 @@ ul, ol { list-style: none; }
 }
 @media (max-width: 560px) {
   .btn {
-    width: 40px;
-   min-height: 30px;
-    padding: 0 6px;
-    border-radius: 8px;
+    min-height: 40px;
+    padding: 0 var(--space-4);
+    border-radius: 10px;
     font-weight: 700;
-}
+  }
 }

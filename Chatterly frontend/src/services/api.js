@@ -200,3 +200,19 @@ export async function request(
 
   return data;
 }
+
+/* ---------- Media URL Resolver ---------- */
+
+export function resolveMediaUrl(url) {
+  if (!url) return null;
+  if (
+    url.startsWith("http://") ||
+    url.startsWith("https://") ||
+    url.startsWith("blob:") ||
+    url.startsWith("data:")
+  ) {
+    return url;
+  }
+  const origin = API_BASE_URL || "http://127.0.0.1:8000";
+  return `${origin}${url.startsWith("/") ? "" : "/"}${url}`;
+}
