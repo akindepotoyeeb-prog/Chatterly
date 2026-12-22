@@ -3,6 +3,7 @@
 .env
 .env.*
 !.env.example
+.env.local
 
 # Frontend
 node_modules/
@@ -24,9 +25,11 @@ staticfiles/
 # Local database
 db.sqlite3
 db.sqlite3-journal
+*.sqlite3
 
 # Uploaded media
 media/
+staticfiles/
 
 # Editors and operating systems
 .vscode/
