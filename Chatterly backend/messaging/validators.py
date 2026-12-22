@@ -319,8 +319,27 @@ def validate_and_prepare_attachment(
     explicit_type: str | None = None,
     duration_seconds: int | None = None,
     waveform: list | None = None,
+    is_encrypted: bool = False,
 ) -> dict:
     category = detect_attachment_category(uploaded_file, explicit_type=explicit_type)
+    if is_encrypted:
+        if not uploaded_file or uploaded_file.size <= 0:
+            raise ValidationError({"files": "Encrypted attachment is empty."})
+        if uploaded_file.size > MAX_VIDEO_ATTACHMENT_BYTES:
+            raise ValidationError({"files": "Encrypted attachment cannot exceed 50 MB."})
+        original_name = sanitize_display_filename(uploaded_file.name, ".enc")
+        file_size = int(uploaded_file.size)
+        uploaded_file.name = f"{uuid.uuid4().hex}.enc"
+        return {
+            "attachment_type": category,
+            "file_name": original_name,
+            "file_size": file_size,
+            "mime_type": "application/octet-stream",
+            "width": None,
+            "height": None,
+            "duration_seconds": int(duration_seconds) if duration_seconds is not None else None,
+            "waveform": waveform if isinstance(waveform, list) else [],
+        }
     if category == "image":
         return validate_image_attachment(uploaded_file)
     if category == "video":

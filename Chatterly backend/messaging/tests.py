@@ -285,11 +285,15 @@ def make_ogg_voice_file(name="voice.ogg"):
 
 
 @override_settings(MEDIA_ROOT=PHASE4_MEDIA_ROOT)
-class Phase4AdvancedMessagingTests(APITestCase):
+class Phase4AdvancedMessagingTests(APITransactionTestCase):
+
     @classmethod
     def tearDownClass(cls):
         shutil.rmtree(PHASE4_MEDIA_ROOT, ignore_errors=True)
         super().tearDownClass()
+
+    from django.db import close_old_connections
+    close_old_connections()
 
     def setUp(self):
         self.alice = User.objects.create_user(

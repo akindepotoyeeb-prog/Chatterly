@@ -228,6 +228,13 @@ export default function SettingsPage() {
             <button
               className="secondary-action"
               type="button"
+              onClick={() => nav("/app/security")}
+            >
+              Security & devices
+            </button>
+            <button
+              className="secondary-action"
+              type="button"
               onClick={handleSignOut}
               disabled={signingOut}
             >

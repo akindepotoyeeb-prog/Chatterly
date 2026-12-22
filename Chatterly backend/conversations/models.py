@@ -33,6 +33,10 @@ class Conversation(models.Model):
         blank=True,
         related_name="created_conversations",
     )
+
+    disappearing_seconds = models.PositiveIntegerField(null=True, blank=True)
+    encryption_epoch = models.PositiveIntegerField(default=1)
+
     last_message_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

@@ -42,6 +42,13 @@ class Message(models.Model):
         related_name="replies",
     )
     metadata = models.JSONField(default=dict, blank=True)
+    is_encrypted = models.BooleanField(default=False)
+
+    encryption_version = models.PositiveSmallIntegerField(default=0)
+    sender_device_id = models.UUIDField(null=True, blank=True)
+    encrypted_payload = models.JSONField(default=dict, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
+
     edited_at = models.DateTimeField(null=True, blank=True)
     deleted_for_everyone_at = models.DateTimeField(null=True, blank=True)
     deleted_for_everyone_by = models.ForeignKey(
@@ -100,6 +107,18 @@ class MessageAttachment(models.Model):
     height = models.PositiveIntegerField(null=True, blank=True)
     duration_seconds = models.PositiveIntegerField(null=True, blank=True)
     waveform = models.JSONField(default=list, blank=True)
+
+    is_encrypted = models.BooleanField(default=False)
+    is_view_once = models.BooleanField(default=False)
+    viewed_at = models.DateTimeField(null=True, blank=True)
+    viewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="viewed_once_attachments",
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

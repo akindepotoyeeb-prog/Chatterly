@@ -6,7 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from messaging.models import Message, MessageHiddenForUser, MessageReceipt, PinnedMessage
-from .models import Conversation
+
 from .serializers import (
     AddGroupMembersSerializer,
     ArchiveConversationSerializer,
@@ -16,6 +16,7 @@ from .serializers import (
     GroupConversationCreateSerializer,
     GroupConversationUpdateSerializer,
     MuteConversationSerializer,
+    DisappearingSettingsSerializer,
 )
 from .services import (
     add_group_members,
@@ -27,6 +28,8 @@ from .services import (
     remove_group_member,
     update_group_conversation,
 )
+from messaging.realtime import broadcast_to_conversation
+from .models import Conversation, ConversationParticipant
 
 
 def _serialize_conversations(conversations, request):
@@ -282,3 +285,31 @@ class ArchiveConversationView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+class DisappearingMessagesSettingView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, conversation_id):
+        serializer = DisappearingSettingsSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        membership = get_active_membership(conversation_id, request.user.id)
+        conv = membership.conversation
+        if conv.type == Conversation.Type.GROUP and membership.role not in (
+            ConversationParticipant.Role.OWNER,
+            ConversationParticipant.Role.ADMIN,
+        ):
+            raise PermissionDenied("Only group owners or admins can change disappearing message settings.")
+
+        conv.disappearing_seconds = serializer.validated_data["disappearing_seconds"]
+        conv.save(update_fields=["disappearing_seconds", "updated_at"])
+        broadcast_to_conversation(
+            conv.id,
+            "conversation.disappearing_updated",
+            {
+                "conversation_id": str(conv.id),
+                "disappearing_seconds": conv.disappearing_seconds,
+                "updated_by_id": request.user.id,
+            },
+        )
+        return Response({"disappearing_seconds": conv.disappearing_seconds}, status=status.HTTP_200_OK)

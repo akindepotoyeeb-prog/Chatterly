@@ -6,6 +6,7 @@ class MessageAttachmentSerializer(serializers.ModelSerializer):
     id = serializers.CharField(read_only=True)
     file = serializers.SerializerMethodField()
     download_url = serializers.SerializerMethodField()
+    is_viewed = serializers.SerializerMethodField()
 
     class Meta:
         model = MessageAttachment
@@ -21,10 +22,16 @@ class MessageAttachmentSerializer(serializers.ModelSerializer):
             "height",
             "duration_seconds",
             "waveform",
+            "is_encrypted",
+            "is_view_once",
+            "is_viewed",
         )
 
+    def get_is_viewed(self, obj):
+        return obj.viewed_at is not None
+
     def get_file(self, obj):
-        if not obj.file:
+        if obj.is_view_once or not obj.file:
             return None
         request = self.context.get("request")
         url = obj.file.url
@@ -62,6 +69,11 @@ class MessageSerializer(serializers.ModelSerializer):
             "sender",
             "message_type",
             "content",
+            "is_encrypted",
+            "encryption_version",
+            "sender_device_id",
+            "encrypted_payload",
+            "expires_at",
             "reply_to",
             "metadata",
             "attachments",
@@ -80,8 +92,11 @@ class MessageSerializer(serializers.ModelSerializer):
         data["conversation_id"] = str(instance.conversation_id)
         if instance.client_msg_id is not None:
             data["client_msg_id"] = str(instance.client_msg_id)
+        if instance.sender_device_id is not None:
+            data["sender_device_id"] = str(instance.sender_device_id)
         if instance.deleted_for_everyone_at is not None:
             data["content"] = "This message was deleted."
+            data["encrypted_payload"] = {}
             data["attachments"] = []
         return data
 
@@ -117,13 +132,14 @@ class MessageSerializer(serializers.ModelSerializer):
         preview = (
             "This message was deleted."
             if parent.deleted_for_everyone_at
-            else (parent.content or fallback_labels.get(parent.message_type, ""))
+            else ("Encrypted message" if parent.is_encrypted else (parent.content or fallback_labels.get(parent.message_type, "")))
         )
         return {
             "id": str(parent.id),
             "sender_id": parent.sender_id,
             "sender_username": parent.sender.username if parent.sender else None,
             "message_type": parent.message_type,
+            "is_encrypted": parent.is_encrypted,
             "content": preview,
             "is_deleted": parent.deleted_for_everyone_at is not None,
         }
@@ -140,9 +156,14 @@ class MessageSerializer(serializers.ModelSerializer):
 
 
 class SendTextMessageSerializer(serializers.Serializer):
-    content = serializers.CharField(max_length=5000, trim_whitespace=False)
+    content = serializers.CharField(max_length=5000, trim_whitespace=False, required=False, allow_blank=True, default="")
+    is_encrypted = serializers.BooleanField(required=False, default=False)
+    encryption_version = serializers.IntegerField(required=False, default=0, min_value=0, max_value=10)
+    sender_device_id = serializers.UUIDField(required=False, allow_null=True)
+    encrypted_payload = serializers.JSONField(required=False, default=dict)
     reply_to_id = serializers.UUIDField(required=False, allow_null=True)
     client_msg_id = serializers.UUIDField(required=False, allow_null=True)
+
 
 
 class EditMessageSerializer(serializers.Serializer):

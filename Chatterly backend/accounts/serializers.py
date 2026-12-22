@@ -326,6 +326,11 @@ class UserPrivacySettingsSerializer(serializers.ModelSerializer):
             "allow_email_discovery",
             "allow_phone_discovery",
             "allow_friend_requests",
+            "who_can_message",
+            "who_can_call",
+            "who_can_add_to_groups",
+            "read_receipts_enabled",
+            "typing_indicators_enabled",
             "updated_at",
         ]
         read_only_fields = ["updated_at"]

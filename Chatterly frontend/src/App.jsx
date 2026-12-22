@@ -16,8 +16,11 @@ import SignUp from "./pages/auth_page/SignUp.jsx";
 import SplashScreen from "./pages/auth_page/SplashScreen.jsx";
 import VerifyAccount from "./pages/auth_page/VerifyAccount.jsx";
 import StatusPage from "./pages/StatusPage.jsx";
+import CallHistoryPage from "./pages/CallHistoryPage.jsx";
 import "./styles/auth.css";
 import "./styles/workspace-pages.css";
+
+import SecuritySettingsPage from "./pages/SecuritySettingsPage.jsx"
 
 /**
  * PublicOnly keeps signed-in users out of the authentication screens.
@@ -49,11 +52,13 @@ export default function App() {
       <Route path="/app/settings" element={<ProtectedOnly><SettingsPage /></ProtectedOnly>} />
       <Route path="/app/profile" element={<ProtectedOnly><ProfilePage /></ProtectedOnly>} />
       <Route path="/app/help" element={<ProtectedOnly><HelpPage /></ProtectedOnly>} />
+      <Route path="/app/calls" element={<ProtectedOnly><CallHistoryPage /></ProtectedOnly>} />
       <Route path="/app/archived" element={<ProtectedOnly><ArchivedPage /></ProtectedOnly>} />
       <Route path="/app/new-chat" element={<ProtectedOnly><NewChatPage /></ProtectedOnly>} />
       <Route path="/app/status" element={<ProtectedOnly><StatusPage /></ProtectedOnly>} />
       <Route path="/app/privacy" element={<ProtectedOnly><PrivacyPage /></ProtectedOnly>} />
       <Route path="/app/appearance" element={<ProtectedOnly><AppearancePage /></ProtectedOnly>} />
+      <Route path="/app/security" element={<ProtectedOnly><SecuritySettingsPage /></ProtectedOnly>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

@@ -16,6 +16,11 @@ class Notification(models.Model):
         STATUS_REPLY = "status_reply", "Status reply"
         STATUS_REACTION = "status_reaction", "Status reaction"
         NEW_FRIEND_STATUS = "new_friend_status", "New friend status"
+        INCOMING_CALL = "incoming_call", "Incoming call"
+        MISSED_CALL = "missed_call", "Missed call"
+        SECURITY_ALERT = "security_alert", "Security alert"
+
+
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     recipient = models.ForeignKey(

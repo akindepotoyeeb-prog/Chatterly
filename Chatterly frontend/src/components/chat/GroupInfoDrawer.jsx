@@ -11,6 +11,9 @@ import {
   Shield,
   UserMinus,
   UserPlus,
+  Timer,
+  Lock,
+  Flag,
   X,
 } from "lucide-react";
 import Avatar from "../common/Avatar.jsx";
@@ -22,8 +25,10 @@ import {
   removeGroupMember,
   updateGroupConversation,
   updateGroupMemberRole,
+  setConversationDisappearing,
 } from "../../services/chatService.js";
 import { getFriends } from "../../services/friendService.js";
+import  ReportModal  from "../common/ReportModal.jsx";
 
 export default function GroupInfoDrawer({
   conversation,
@@ -53,6 +58,9 @@ export default function GroupInfoDrawer({
   const [friends, setFriends] = useState([]);
   const [selectedFriendIds, setSelectedFriendIds] = useState([]);
   const [busyKey, setBusyKey] = useState("");
+
+  const [reportTarget, setReportTarget] = useState(null);
+
 
   useEffect(() => {
     if (!conversation?.id) return undefined;
@@ -228,7 +236,6 @@ export default function GroupInfoDrawer({
       setBusyKey("");
     }
   }
-
   return (
     <aside
       className="chat-info-drawer"
@@ -352,6 +359,21 @@ export default function GroupInfoDrawer({
             )}
           </button>
 
+          {!isGroup && other && (
+            <button
+              type="button"
+              className="secondary-action friend-danger-btn"
+              onClick={() =>
+                setReportTarget({
+                  userId: other.id,
+                  label: other.displayName || `@${other.username}`,
+                })
+              }
+            >
+              <Flag size={15} /> Report user
+            </button>
+          )}
+
           {isGroup && isAdminOrOwner && !editingInfo && (
             <button
               type="button"
@@ -365,29 +387,44 @@ export default function GroupInfoDrawer({
 
         {!isGroup && other && (
           <div className="drawer-section">
-            <h4>Contact details</h4>
-            <div className="drawer-detail-list">
-              <div>
-                <span>Username</span>
-                <strong>@{other.username}</strong>
-              </div>
-              {other.email && (
-                <div>
-                  <span>Email</span>
-                  <strong>{other.email}</strong>
-                </div>
-              )}
-              {other.phone_number && (
-                <div>
-                  <span>Phone</span>
-                  <strong>{other.phone_number}</strong>
-                </div>
-              )}
-              <div>
-                <span>Status</span>
-                <strong>{isOtherOnline ? "Online" : "Offline"}</strong>
-              </div>
-            </div>
+            <h4>
+              <Timer size={13} style={{ verticalAlign: "-2px", marginRight: 5 }} />
+              Disappearing messages &amp; security
+            </h4>
+            <select
+              value={activeConv.disappearingSeconds ?? ""}
+              disabled={isGroup && !isAdminOrOwner}
+              onChange={async (e) => {
+                const raw = e.target.value;
+                const val = raw === "" ? null : Number(raw);
+                try {
+                  await setConversationDisappearing(activeConv.id, val);
+                  await onUpdated?.();
+                  showToast(
+                    val
+                      ? "Disappearing messages timer updated."
+                      : "Disappearing messages turned off.",
+                    "success",
+                  );
+                } catch (err) {
+                  showToast(
+                    err?.message || "Could not update disappearing timer.",
+                    "error",
+                  );
+                }
+              }}
+            >
+              <option value="">Off</option>
+              <option value="300">5 minutes</option>
+              <option value="3600">1 hour</option>
+              <option value="86400">24 hours</option>
+              <option value="604800">7 days</option>
+              <option value="2592000">30 days</option>
+            </select>
+            <small className="drawer-muted">
+              <Lock size={11} style={{ verticalAlign: "-1px", marginRight: 4 }} />
+              Encryption epoch #{activeConv.encryptionEpoch || 1}
+            </small>
           </div>
         )}
 
@@ -549,6 +586,11 @@ export default function GroupInfoDrawer({
           </div>
         )}
       </div>
+
+      <ReportModal
+        target={reportTarget}
+        onClose={() => setReportTarget(null)}
+      />
     </aside>
   );
 }

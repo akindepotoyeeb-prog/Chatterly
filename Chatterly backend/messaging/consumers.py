@@ -192,6 +192,8 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         action = (content.get("action") or "").strip()
 
         if action in ("typing.start", "typing.stop"):
+            if not await self._is_typing_allowed(self.user.id):
+                return
             now = time.monotonic()
             if action == "typing.start" and (now - self._last_typing_sent) < 1.5:
                 return
@@ -210,6 +212,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
                 },
             )
             return
+
 
         if self._is_rate_limited():
             await self.send_json(
@@ -352,8 +355,10 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
     def _handle_send_message(self, payload: dict) -> dict:
         reply_to_id = payload.get("reply_to_id")
         client_msg_id = payload.get("client_msg_id")
+        sender_device_id = payload.get("sender_device_id")
         parsed_reply = uuid.UUID(str(reply_to_id)) if reply_to_id else None
         parsed_client = uuid.UUID(str(client_msg_id)) if client_msg_id else None
+        parsed_device = uuid.UUID(str(sender_device_id)) if sender_device_id else None
 
         message, _ = send_text_message(
             sender=self.user,
@@ -361,8 +366,13 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             content=payload.get("content", ""),
             reply_to_id=parsed_reply,
             client_msg_id=parsed_client,
+            is_encrypted=bool(payload.get("is_encrypted", False)),
+            encryption_version=int(payload.get("encryption_version", 0) or 0),
+            sender_device_id=parsed_device,
+            encrypted_payload=payload.get("encrypted_payload") or {},
         )
         return MessageSerializer(message).data
+
 
     @database_sync_to_async
     def _handle_edit_message(self, payload: dict) -> dict:
@@ -411,3 +421,13 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             "message_id": str(message.id),
             "reactions": serialized["reactions"],
         }
+
+    @database_sync_to_async
+    def _is_typing_allowed(self, user_id: int) -> bool:
+        from django.contrib.auth import get_user_model
+
+        User = get_user_model()
+        user_obj = User.objects.filter(id=user_id).first()
+        if not user_obj:
+            return False
+        return get_or_create_privacy_settings(user_obj).typing_indicators_enabled

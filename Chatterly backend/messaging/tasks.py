@@ -68,3 +68,38 @@ def cleanup_orphaned_message_media_task(self):
 
     logger.info("Orphaned message media cleanup completed: deleted=%s", deleted_count)
     return {"deleted_orphaned_files": deleted_count}
+
+@shared_task(
+    bind=True,
+    autoretry_for=(Exception,),
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 3},
+)
+def cleanup_expired_disappearing_messages_task(self):
+    from .models import Message
+
+    now = timezone.now()
+    expired_qs = Message.objects.filter(
+        expires_at__isnull=False,
+        expires_at__lte=now,
+    ).prefetch_related("attachments")
+
+    expired_list = list(expired_qs[:500])
+    if not expired_list:
+        return {"expired_messages_deleted": 0}
+
+    for msg in expired_list:
+        for att in msg.attachments.all():
+            file_name = att.file.name if att.file else ""
+            if file_name:
+                still_used = (
+                    MessageAttachment.objects.filter(file=file_name)
+                    .exclude(id=att.id)
+                    .exists()
+                )
+                if not still_used and att.file.storage.exists(file_name):
+                    att.file.storage.delete(file_name)
+
+    expired_ids = [m.id for m in expired_list]
+    deleted_count, _ = Message.objects.filter(id__in=expired_ids).delete()
+    return {"expired_messages_deleted": deleted_count}

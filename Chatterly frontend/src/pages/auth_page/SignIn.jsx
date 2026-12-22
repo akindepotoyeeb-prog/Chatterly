@@ -23,6 +23,12 @@ export default function SignIn() {
   const [error, setError] = useState("");
   const [needsVerification, setNeedsVerification] = useState(false);
 
+  // security
+  const [twoFactorRequired, setTwoFactorRequired] = useState(false);
+  const [twoFactorCode, setTwoFactorCode] = useState("");
+  const [useRecoveryCode, setUseRecoveryCode] = useState(false);
+
+
   async function handleSubmit(event) {
     event.preventDefault();
     if (submitting) return;
@@ -38,7 +44,19 @@ export default function SignIn() {
 
     setSubmitting(true);
     try {
-      await signIn({ identifier: trimmedIdentifier, password });
+      const result = await signIn({
+        identifier: trimmedIdentifier,
+        password,
+        ...(twoFactorRequired && !useRecoveryCode ? { totp_code:    twoFactorCode.trim() } : {}),
+        ...(twoFactorRequired && useRecoveryCode ? { recovery_code:   twoFactorCode.trim() } : {}),
+      });
+
+      if (result?.requires_2fa) {
+        setTwoFactorRequired(true);
+        showToast(result.detail, "info");
+        return;
+      }
+
       await refreshUser();
       showToast("Signed in to Chatterly.", "success");
       navigate("/app", { replace: true });
@@ -194,6 +212,40 @@ export default function SignIn() {
                   {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
               </div>
+              {twoFactorRequired && (
+                <div className="auth-info-note" style={{ display: "grid", gap: "8px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <label className="auth-label" htmlFor="signin-2fa-code" style={{ margin: 0 }}>
+                      {useRecoveryCode ? "8-character recovery code" : "6-digit authenticator code"}
+                    </label>
+                    <button
+                      type="button"
+                      className="auth-text-link"
+                      onClick={() => {
+                        setUseRecoveryCode((prev) => !prev);
+                        setTwoFactorCode("");
+                        setError("");
+                      }}
+                    >
+                      {useRecoveryCode ? "Use authenticator app" : "Use recovery code"}
+                    </button>
+                  </div>
+                  <div className="auth-input-wrap">
+                    <LockKeyhole size={18} aria-hidden="true" />
+                    <input
+                      id="signin-2fa-code"
+                      type="text"
+                      inputMode={useRecoveryCode ? "text" : "numeric"}
+                      maxLength={useRecoveryCode ? 12 : 6}
+                      placeholder={useRecoveryCode ? "ABCD-EFGH" : "123456"}
+                      value={twoFactorCode}
+                      onChange={(e) => setTwoFactorCode(e.target.value)}
+                      autoFocus
+                      required
+                    />
+                  </div>
+                </div>
+              )}
 
               <button
                 className="auth-submit"

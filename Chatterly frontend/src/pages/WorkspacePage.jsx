@@ -11,6 +11,8 @@ import {
   Palette,
   ShieldCheck,
   CircleDashed,
+  KeyRound,
+  Phone,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext.jsx";
 import { useToast } from "../context/ToastContext.jsx";
@@ -26,12 +28,14 @@ const links = [
   ["Archived", "/app/archived", Archive],
   ["Settings", "/app/settings", Settings],
   ["Help centre", "/app/help", CircleHelp],
+  ["Calls", "/app/calls", Phone],
 ];
 
 const accountLinks = [
   ["My profile", "/app/profile", UserRound],
   ["Privacy", "/app/privacy", ShieldCheck],
   ["Appearance", "/app/appearance", Palette],
+  ["Security", "/app/security", KeyRound],
 ];
 
 function getDisplayName(user) {

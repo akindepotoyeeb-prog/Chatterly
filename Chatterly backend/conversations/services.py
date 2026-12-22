@@ -6,10 +6,14 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from friends.services import are_friends, is_blocked_between
 from .models import Conversation, ConversationParticipant
 
-from django.db.models import Case, IntegerField, When
+from django.db.models import Case, F, IntegerField, When
 
 from notifications.models import Notification
 from notifications.tasks import queue_notification
+
+from accounts.privacy import can_view_field, get_or_create_privacy_settings
+
+from messaging.realtime import broadcast_to_conversation
 
 
 User = get_user_model()
@@ -54,6 +58,14 @@ def get_or_create_direct_conversation(user, target_user_id: int) -> tuple[Conver
 
     if is_blocked_between(user.id, target.id):
         raise PermissionDenied("You cannot message this user.")
+
+    is_friend = are_friends(user.id, target.id)
+    target_privacy = get_or_create_privacy_settings (target)
+    if not can_view_field(target_privacy.who_can_message, False, is_friend):
+        raise PermissionDenied("This user is not accepting direct messages.")
+    if not is_friend and target_privacy.who_can_message != "everyone":
+        raise PermissionDenied("You must be accepted friends before starting a direct chat.")
+
 
     direct_key = Conversation.build_direct_key(user.id, target.id)
     existing = Conversation.objects.filter(
@@ -128,6 +140,10 @@ def create_group_conversation(
         raise ValidationError({"member_ids": "One or more selected users were not found."})
 
     for member in valid_users:
+        member_privacy = get_or_create_privacy_settings(member)
+        if not can_view_field(member_privacy.who_can_add_to_groups, False, are_friends(creator.id, member.id)):
+            raise PermissionDenied(f"@{member.username} does not allow being added to groups.")
+
         if is_blocked_between(creator.id, member.id) or not are_friends(creator.id, member.id):
             raise PermissionDenied(
                 f"You can only add accepted friends to a new group (invalid user: {member.username})."
@@ -204,6 +220,10 @@ def add_group_members(actor, conversation_id, user_ids: list[int]) -> list[User]
         raise ValidationError({"user_ids": "One or more users were not found."})
 
     for target in users:
+        member_privacy = get_or_create_privacy_settings(target)
+        if not can_view_field(member_privacy.who_can_add_to_groups, False, are_friends(actor.id, target.id)):
+            raise PermissionDenied(f"@{target.username} does not allow being added to groups.")
+
         if is_blocked_between(actor.id, target.id) or not are_friends(actor.id, target.id):
             raise PermissionDenied(f"You can only add accepted friends ({target.username}).")
 
@@ -235,6 +255,8 @@ def add_group_members(actor, conversation_id, user_ids: list[int]) -> list[User]
             dedupe_key=f"group_added:{conversation_id}:{target.id}",
         )
 
+    if added_users:
+        _bump_group_encryption_epoch(conversation_id, "member_added")
 
     return added_users
 
@@ -267,6 +289,7 @@ def remove_group_member(actor, conversation_id, target_user_id: int) -> None:
     target_membership.left_at = timezone.now()
     target_membership.role = ConversationParticipant.Role.MEMBER
     target_membership.save(update_fields=["is_active", "left_at", "role"])
+    _bump_group_encryption_epoch(conversation_id, "member_removed")
 
 
 def change_group_member_role(actor, conversation_id, target_user_id: int, new_role: str) -> ConversationParticipant:
@@ -349,6 +372,25 @@ def leave_group_conversation(user, conversation_id) -> None:
             if successor:
                 successor.role = ConversationParticipant.Role.OWNER
                 successor.save(update_fields=["role"])
+    _bump_group_encryption_epoch(conversation_id, "member_left")
 
+def _bump_group_encryption_epoch(conversation_id, reason: str) -> None:
+    updated = Conversation.objects.filter(
+        id=conversation_id,
+        type=Conversation.Type.GROUP,
+    ).update(encryption_epoch=F("encryption_epoch") + 1)
+    if not updated:
+        return
+    conv = Conversation.objects.filter(id=conversation_id).first()
+    if conv:
+        broadcast_to_conversation(
+            conv.id,
+            "conversation.key_rotation_required",
+            {
+                "conversation_id": str(conv.id),
+                "encryption_epoch": conv.encryption_epoch,
+                "reason": reason,
+            },
+        )
 
 

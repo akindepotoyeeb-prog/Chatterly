@@ -52,6 +52,16 @@ from .serializers import (
 # WebSocket import
 from .ws_auth import issue_ws_ticket
 
+# security
+from security.models import SecurityEvent, TwoFactorConfig
+from security.services import (
+    extract_client_meta,
+    record_security_event,
+    record_user_session,
+    revoke_other_sessions,
+    verify_user_2fa_challenge,
+)
+
 # New
 
 # from rest_framework.decorators import api_view, permission_classes
@@ -268,10 +278,13 @@ class VerifyContactView(APIView):
 class LoginView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
+    throttle_scope = "auth_login"
 
     def post(self, request):
         identifier = str(request.data.get("identifier", "")).strip()
         password = request.data.get("password", "")
+        totp_code = str(request.data.get("totp_code", "")).strip()
+        recovery_code = str(request.data.get("recovery_code", "")).strip()
 
         if not identifier or not password:
             return Response(
@@ -284,7 +297,6 @@ class LoginView(APIView):
         ).first()
 
         authenticated_user = None
-
         if user:
             authenticated_user = authenticate(
                 request,
@@ -293,6 +305,15 @@ class LoginView(APIView):
             )
 
         if authenticated_user is None:
+            if user and user.is_active:
+                meta = extract_client_meta(request)
+                record_security_event(
+                    user=user,
+                    event_type=SecurityEvent.EventType.SUSPICIOUS_LOGIN,
+                    device_name=meta["device_name"],
+                    ip_address=meta["ip_address"],
+                    notify=False,
+                )
             return Response(
                 {"error": "Invalid login details."},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -304,12 +325,51 @@ class LoginView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        has_2fa = TwoFactorConfig.objects.filter(
+            user=authenticated_user,
+            is_enabled=True,
+        ).exists()
+        if has_2fa:
+            if not totp_code and not recovery_code:
+                return Response(
+                    {
+                        "requires_2fa": True,
+                        "detail": "Enter your 6-digit authenticator code or a recovery code.",
+                    },
+                    status=status.HTTP_202_ACCEPTED,
+                )
+            if not verify_user_2fa_challenge(
+                authenticated_user,
+                totp_code=totp_code,
+                recovery_code=recovery_code,
+            ):
+                return Response(
+                    {"error": "Invalid two-step verification code."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
         refresh = RefreshToken.for_user(authenticated_user)
+        session = record_user_session(
+            authenticated_user,
+            str(refresh.get("jti")),
+            request=request,
+        )
+        record_security_event(
+            user=authenticated_user,
+            event_type=SecurityEvent.EventType.NEW_LOGIN,
+            device_name=session.device_name,
+            ip_address=session.ip_address,
+            notify=True,
+            notify_title="New login to your Chatterly account",
+            notify_body=f"Signed in from {session.device_name}.",
+        )
+
         return Response(
             {
                 "message": "Login successful.",
                 "access": str(refresh.access_token),
                 "refresh": str(refresh),
+                "session_id": str(session.id),
                 "user": {
                     "id": authenticated_user.id,
                     "username": authenticated_user.username,
@@ -323,6 +383,7 @@ class LoginView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
 
     
 class LogoutView(APIView):
@@ -541,6 +602,25 @@ class ConfirmContactChangeView(APIView):
             user.phone_verified = True
 
         user.save()
+
+        meta = extract_client_meta(request)
+        is_email = channel == VerificationCode.Channel.EMAIL
+        record_security_event(
+            user=user,
+            event_type=(
+                SecurityEvent.EventType.EMAIL_CHANGED
+                if is_email
+                else SecurityEvent.EventType.PHONE_CHANGED
+            ),
+            device_name=meta["device_name"],
+            ip_address=meta["ip_address"],
+            notify=True,
+            notify_title=(
+                "Email address updated" if is_email else "Phone number updated"
+            ),
+            notify_body=f"Updated to {new_value}.",
+        )
+
         return Response({
             "detail": (
                 "Email address updated successfully."
@@ -564,6 +644,22 @@ class ChangePasswordView(APIView):
         user = request.user
         user.set_password(serializer.validated_data["new_password"])
         user.save(update_fields=["password"])
+        meta = extract_client_meta(request)
+        revoke_other_sessions(
+            user,
+            keep_session_id=request.data.get("session_id"),
+            ip_address=meta["ip_address"],
+        )
+        record_security_event(
+            user=user,
+            event_type=SecurityEvent.EventType.PASSWORD_CHANGED,
+            device_name=meta["device_name"],
+            ip_address=meta["ip_address"],
+            notify=True,
+            notify_title="Your Chatterly password was changed",
+            notify_body="Other active sessions were signed out automatically.",
+        )
+
 
         # Keep this session authenticated and update its password hash.
         # Other sessions using the old password hash will be invalidated.
@@ -670,6 +766,22 @@ class PasswordResetConfirmView(APIView):
 
         user.set_password(new_password)
         user.save(update_fields=["password", "updated_at"])
+        meta = extract_client_meta(request)
+        revoke_other_sessions(
+            user,
+            keep_session_id=None,
+            ip_address=meta["ip_address"],
+        )
+        record_security_event(
+            user=user,
+            event_type=SecurityEvent.EventType.PASSWORD_RESET,
+            device_name=meta["device_name"],
+            ip_address=meta["ip_address"],
+            notify=True,
+            notify_title="Your Chatterly password was changed",
+            notify_body="Other active sessions were signed out automatically.",
+        )
+
 
         return Response(
             {"detail": "Password reset successfully. You can now log in."},

@@ -5,6 +5,8 @@ from friends.services import are_friends, is_blocked_between
 from .models import Conversation, ConversationParticipant
 
 
+ALLOWED_DISAPPEARING_SECONDS = {None, 300, 3600, 86400, 604800, 2592000}
+
 class ConversationParticipantSerializer(serializers.ModelSerializer):
     user_id = serializers.IntegerField(source="user.id", read_only=True)
     username = serializers.CharField(source="user.username", read_only=True)
@@ -30,6 +32,7 @@ class ConversationParticipantSerializer(serializers.ModelSerializer):
             "is_online",
             "last_seen_at",
         )
+
 
     def _visibility_flags(self, target_user):
         request = self.context.get("request")
@@ -72,6 +75,11 @@ class ConversationSerializer(serializers.ModelSerializer):
     avatar = serializers.SerializerMethodField()
     my_role = serializers.SerializerMethodField()
     is_muted = serializers.SerializerMethodField()
+    is_archived = serializers.SerializerMethodField()
+    archived_at = serializers.SerializerMethodField()
+    pinned_count = serializers.SerializerMethodField()
+
+
     unread_count = serializers.SerializerMethodField()
     last_message = serializers.SerializerMethodField()
 
@@ -86,6 +94,11 @@ class ConversationSerializer(serializers.ModelSerializer):
             "created_by_id",
             "my_role",
             "is_muted",
+            "is_archived",
+            "archived_at",
+            "pinned_count",
+            "disappearing_seconds",
+            "encryption_epoch",
             "unread_count",
             "last_message",
             "last_message_at",
@@ -93,6 +106,7 @@ class ConversationSerializer(serializers.ModelSerializer):
             "updated_at",
             "participants",
         )
+
 
     def get_avatar(self, obj):
         if not obj.avatar:
@@ -199,3 +213,19 @@ class MuteConversationSerializer(serializers.Serializer):
 
 class ArchiveConversationSerializer(serializers.Serializer):
     is_archived = serializers.BooleanField()
+
+
+class DisappearingSettingsSerializer(serializers.Serializer):
+    disappearing_seconds = serializers.IntegerField(
+        required=True,
+        allow_null=True,
+        min_value=60,
+        max_value=31536000,
+    )
+
+    def validate_disappearing_seconds(self, value):
+        if value not in ALLOWED_DISAPPEARING_SECONDS:
+            raise serializers.ValidationError(
+                "Choose off (null), 5m (300), 1h (3600), 24h (86400), 7d (604800), or 30d (2592000)."
+            )
+        return value

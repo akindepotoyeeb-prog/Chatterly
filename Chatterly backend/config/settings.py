@@ -66,7 +66,8 @@ INSTALLED_APPS = [
     'messaging',
     'notifications',
     'statuses',
-
+    'calls',
+    'security',
 ]
 
 
@@ -183,11 +184,18 @@ REST_FRAMEWORK = {
     ),
     'DEFAULT_THROTTLE_RATES': {
         'contact_discovery': '10/hour',
+        'auth_login': '20/minute',
+        'crypto_keys': '60/minute',
+        'two_factor': '15/minute',
+        'abuse_report': '15/hour',
     },
+
     # 'DEFAULT_FILTER_BACKENDS': [
     #     'django_filters.rest_framework.DjangoFilterBackend',
     # ],
 }
+
+
 
 # Contact Discovery 
 CONTACT_DISCOVERY_PEPPER = os.getenv("CONTACT_DISCOVERY_PEPPER", "")
@@ -238,7 +246,17 @@ CELERY_BEAT_SCHEDULE = {
         "task": "messaging.tasks.cleanup_orphaned_message_media_task",
         "schedule": crontab(hour=3, minute=0),
     },
+    "cleanup-stale-calls-every-minute": {
+        "task": "calls.tasks.cleanup_stale_calls_task",
+        "schedule": crontab(minute="*"),
+    },
+    "cleanup-expired-disappearing-messages-every-5-mins": {
+        "task": "messaging.tasks.cleanup_expired_disappearing_messages_task",
+        "schedule": crontab(minute="*/5"),
+    },
+
 }
+
 
 
 

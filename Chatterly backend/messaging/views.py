@@ -1,6 +1,8 @@
 import json
 import uuid
+from django.db.models import Q
 from django.http import FileResponse
+from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
@@ -25,11 +27,11 @@ from .serializers import (
     SendTextMessageSerializer,
 )
 from .services import (
+    consume_attachment_download,
     delete_message_for_everyone,
     delete_message_for_me,
     edit_message,
     forward_message_to_conversations,
-    get_authorized_attachment,
     get_conversation_media_gallery,
     list_pinned_messages,
     mark_conversation_delivered,
@@ -49,6 +51,7 @@ class ConversationMessagesView(APIView):
 
     def get(self, request, conversation_id):
         get_active_membership(conversation_id, request.user.id)
+        now = timezone.now()
 
         hidden_ids = MessageHiddenForUser.objects.filter(
             user=request.user,
@@ -63,6 +66,7 @@ class ConversationMessagesView(APIView):
 
         queryset = (
             Message.objects.filter(conversation_id=conversation_id)
+            .filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
             .exclude(id__in=hidden_ids)
             .select_related("sender", "reply_to", "reply_to__sender")
             .prefetch_related("receipts", "attachments", "reactions__user")
@@ -85,9 +89,13 @@ class ConversationMessagesView(APIView):
         message, created = send_text_message(
             sender=request.user,
             conversation_id=conversation_id,
-            content=serializer.validated_data["content"],
+            content=serializer.validated_data.get("content", ""),
             reply_to_id=serializer.validated_data.get("reply_to_id"),
             client_msg_id=serializer.validated_data.get("client_msg_id"),
+            is_encrypted=serializer.validated_data.get("is_encrypted", False),
+            encryption_version=serializer.validated_data.get("encryption_version", 0),
+            sender_device_id=serializer.validated_data.get("sender_device_id"),
+            encrypted_payload=serializer.validated_data.get("encrypted_payload") or {},
         )
         out = MessageSerializer(message, context={"request": request}).data
         if created:
@@ -111,6 +119,26 @@ class ConversationAttachmentUploadView(APIView):
         content = request.data.get("content", "")
         reply_to_id = request.data.get("reply_to_id") or None
         client_msg_id = request.data.get("client_msg_id") or None
+
+        is_encrypted = str(request.data.get("is_encrypted", "")).lower() in ("1", "true")
+        is_view_once = str(request.data.get("is_view_once", "")).lower() in ("1", "true")
+        raw_enc_ver = request.data.get("encryption_version")
+        encryption_version = int(raw_enc_ver) if raw_enc_ver not in (None, "") else 0
+        raw_dev_id = request.data.get("sender_device_id") or None
+        sender_device_id = uuid.UUID(str(raw_dev_id)) if raw_dev_id else None
+
+        raw_envelope = request.data.get("encrypted_payload")
+        encrypted_payload = {}
+        if raw_envelope:
+            if isinstance(raw_envelope, dict):
+                encrypted_payload = raw_envelope
+            elif isinstance(raw_envelope, str):
+                try:
+                    parsed_env = json.loads(raw_envelope)
+                    if isinstance(parsed_env, dict):
+                        encrypted_payload = parsed_env
+                except ValueError as exc:
+                    raise ValidationError({"encrypted_payload": "Invalid encrypted_payload JSON."}) from exc
 
         raw_duration = request.data.get("duration_seconds")
         duration_seconds = int(raw_duration) if raw_duration not in (None, "") else None
@@ -138,6 +166,11 @@ class ConversationAttachmentUploadView(APIView):
             client_msg_id=client_msg_id,
             duration_seconds=duration_seconds,
             waveform=waveform,
+            is_encrypted=is_encrypted,
+            is_view_once=is_view_once,
+            encryption_version=encryption_version,
+            sender_device_id=sender_device_id,
+            encrypted_payload=encrypted_payload,
         )
 
         serialized = MessageSerializer(message, context={"request": request}).data
@@ -158,13 +191,15 @@ class AttachmentDownloadView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, attachment_id):
-        attachment = get_authorized_attachment(request.user, attachment_id)
+        file_handle, content_type, file_name = consume_attachment_download(
+            request.user, attachment_id
+        )
         inline = str(request.query_params.get("inline", "")).lower() in ("1", "true")
         return FileResponse(
-            attachment.file.open("rb"),
-            content_type=attachment.mime_type or "application/octet-stream",
+            file_handle,
+            content_type=content_type,
             as_attachment=not inline,
-            filename=attachment.file_name or "attachment",
+            filename=file_name,
         )
 
 
@@ -290,18 +325,22 @@ class ConversationPinsView(APIView):
         serializer = PinMessageSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        pin_obj = pin_message(
+        pin_obj, created = pin_message(
             user=request.user,
             conversation_id=conversation_id,
             message_id=serializer.validated_data["message_id"],
         )
         serialized = PinnedMessageSerializer(pin_obj, context={"request": request}).data
-        broadcast_to_conversation(
-            conversation_id,
-            "message.pinned",
-            {"pin": serialized},
+        if created:
+            broadcast_to_conversation(
+                conversation_id,
+                "message.pinned",
+                {"pin": serialized},
+            )
+        return Response(
+            serialized,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
         )
-        return Response(serialized, status=status.HTTP_201_CREATED)
 
 class ConversationPinDetailView(APIView):
     permission_classes = [IsAuthenticated]

@@ -14,6 +14,7 @@ import {
   toggleConversationMute,
 } from "../services/chatService.js";
 import {
+  MESSAGE_TYPE_LABELS,
   deleteMessageForEveryone,
   deleteMessageForMe,
   editMessageRest,
@@ -22,7 +23,10 @@ import {
   normalizeMessage,
   sendMessageRest,
   upsertMessage,
+  reactToMessageRest,
+  removeMessageReactionRest,
 } from "../services/messageService.js";
+
 import {
   getNotifications,
   normalizeNotification,
@@ -30,7 +34,16 @@ import {
 import { createManagedSocket } from "../services/socket.js";
 import { getStatusFeed } from "../services/statusService.js";
 
-getNotifications
+import {
+  cachePlaintext,
+  decryptMessageText,
+  // encryptBytesForParticipants,
+  encryptTextForParticipants,
+  ensureLocalCryptoDevice,
+} from "../utils/cryptoEngine.js";
+
+
+
 const ChatContext = createContext(null);
 
 function generateClientMsgId() {
@@ -51,6 +64,8 @@ export function ChatProvider({ children }) {
   const [conversationsLoading, setConversationsLoading] = useState(false);
   const [conversationsError, setConversationsError] = useState(null);
 
+  const [pinnedVersion, setPinnedVersion] = useState(0);
+
   const [messages, setMessages] = useState([]);
   const [typingByConversation, setTypingByConversation] = useState({});
 
@@ -63,6 +78,26 @@ export function ChatProvider({ children }) {
   const [hasUnviewedStatuses, setHasUnviewedStatuses] = useState(false);
   const [statusFeedVersion, setStatusFeedVersion] = useState(0);
 
+  const [e2eeByConversation, setE2eeByConversation] = useState({});
+  const conversationsRef = useRef([]);
+  const e2eeByConvRef = useRef({});
+
+  useEffect(() => {
+    conversationsRef.current = conversations;
+  }, [conversations]);
+
+  useEffect(() => {
+    e2eeByConvRef.current = e2eeByConversation;
+  }, [e2eeByConversation]);
+
+  const toggleConversationE2EE = useCallback((conversationId) => {
+    setE2eeByConversation((prev) => ({
+      ...prev,
+      [conversationId]: !(prev[conversationId] ?? true),
+    }));
+  }, []);
+
+
   const bumpStatusFeedVersion = useCallback(() => {
     setStatusFeedVersion((v) => v + 1);
   }, []);
@@ -72,6 +107,7 @@ export function ChatProvider({ children }) {
   const chatSocketRef = useRef(null);
   const userRef = useRef(user);
   const seenNotificationIdsRef = useRef(new Set());
+  const presenceListenersRef = useRef(new Set());
 
   void getNotifications
   useEffect(() => {
@@ -174,6 +210,12 @@ export function ChatProvider({ children }) {
     };
   }, [isAuthenticated]);
 
+  useEffect(() => {
+    if (!user?.id) return;
+    void ensureLocalCryptoDevice(user.id).catch(() => {});
+  }, [user?.id]);
+
+
   // Global Presence & Notification WebSocket (/ws/presence/)
   // Global Presence & Notification WebSocket (/ws/presence/)
   useEffect(() => {
@@ -226,8 +268,15 @@ export function ChatProvider({ children }) {
         } else if (eventType === "status.new") {
           setHasUnviewedStatuses(true);
           setStatusFeedVersion((v) => v + 1);
+        } else if (String(eventType || "").startsWith("call.")) {
+          presenceListenersRef.current.forEach((fn) => {
+            try {
+              fn(eventType, payload);
+            } catch {
+              /* ignore subscriber errors */
+            }
+          });
         }
-
       },
     });
     
@@ -266,56 +315,75 @@ export function ChatProvider({ children }) {
           const msg = normalizeMessage(rawMsg);
           if (!msg) return;
 
-          setMessages((prev) => upsertMessage(prev, msg));
+          const applyIncoming = (finalMsg) => {
+            setMessages((prev) => upsertMessage(prev, finalMsg));
 
-          // Clear typing indicator for the sender who just sent a message
-          if (msg.sender_id) {
-            setTypingByConversation((prev) => {
-              const current = prev[conversationId] || {};
-              if (!current[msg.sender_id]) return prev;
-              const nextConv = { ...current };
-              delete nextConv[msg.sender_id];
-              return { ...prev, [conversationId]: nextConv };
-            });
-          }
-
-          // Update conversation sidebar preview & order
-          setConversations((prev) => {
-            const exists = prev.some((c) => c.id === conversationId);
-            if (!exists) {
-              void refreshConversations();
-              return prev;
+            if (finalMsg.sender_id) {
+              setTypingByConversation((prev) => {
+                const current = prev[conversationId] || {};
+                if (!current[finalMsg.sender_id]) return prev;
+                const nextConv = { ...current };
+                delete nextConv[finalMsg.sender_id];
+                return { ...prev, [conversationId]: nextConv };
+              });
             }
-            const updated = prev.map((c) =>
-              c.id === conversationId
-                ? {
-                    ...c,
-                    last_message: rawMsg,
-                    lastMessagePreview: msg.is_deleted
-                      ? "This message was deleted"
-                      : msg.content,
-                    updated_at: msg.created_at,
-                    unread_count: 0,
-                  }
-                : c,
-            );
-            return updated.sort((a, b) =>
-              String(b.updated_at || "").localeCompare(
-                String(a.updated_at || ""),
-              ),
-            );
-          });
 
-          // Acknowledge delivery & read if message is from someone else
-          if (msg.sender_id && msg.sender_id !== userRef.current?.id) {
-            socket.send({ action: "message.delivered" });
-            socket.send({
-              action: "message.read",
-              up_to_message_id: msg.id,
+            setConversations((prev) => {
+              const exists = prev.some((c) => c.id === conversationId);
+              if (!exists) {
+                void refreshConversations();
+                return prev;
+              }
+              const updated = prev.map((c) =>
+                c.id === conversationId
+                  ? {
+                      ...c,
+                      last_message: rawMsg,
+                      lastMessagePreview: finalMsg.is_deleted
+                        ? "This message was deleted"
+                        : finalMsg.content ||
+                          MESSAGE_TYPE_LABELS[finalMsg.message_type] ||
+                          (finalMsg.is_encrypted ? "Encrypted message" : ""),
+                      updated_at: finalMsg.created_at,
+                      unread_count: 0,
+                    }
+                  : c,
+              );
+              return updated.sort((a, b) =>
+                String(b.updated_at || "").localeCompare(
+                  String(a.updated_at || ""),
+                ),
+              );
             });
+
+            if (finalMsg.sender_id && finalMsg.sender_id !== userRef.current?.id) {
+              socket.send({ action: "message.delivered" });
+              socket.send({
+                action: "message.read",
+                up_to_message_id: finalMsg.id,
+              });
+            }
+          };
+
+          if (msg.is_encrypted && !msg.is_deleted && userRef.current?.id) {
+            void decryptMessageText(userRef.current.id, msg)
+              .then((plain) => {
+                cachePlaintext(msg.id, plain);
+                applyIncoming({ ...msg, content: plain, decryptionError: false });
+              })
+              .catch(() => {
+                applyIncoming({
+                  ...msg,
+                  content: "Encrypted message (key unavailable on this device)",
+                  decryptionError: true,
+                });
+              });
+          } else {
+            applyIncoming(msg);
           }
           return;
         }
+
 
         if (eventType === "message.edited") {
           const rawMsg = payload?.message || payload;
@@ -391,6 +459,68 @@ export function ChatProvider({ children }) {
           );
           return;
         }
+
+        if (eventType === "message.reaction") {
+          const targetId = payload?.message_id;
+          const nextReactions = Array.isArray(payload?.reactions)
+            ? payload.reactions
+            : [];
+          if (targetId) {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === targetId ? { ...m, reactions: nextReactions } : m,
+              ),
+            );
+          }
+          return;
+        }
+
+        if (eventType === "message.pinned" || eventType === "message.unpinned") {
+          const targetId = payload?.pin?.message?.id || payload?.message_id;
+          const isPinned = eventType === "message.pinned";
+          if (targetId) {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === targetId ? { ...m, is_pinned: isPinned } : m,
+              ),
+            );
+          }
+          setPinnedVersion((v) => v + 1);
+          return;
+        }
+
+        if (eventType === "conversation.key_rotation_required") {
+          setConversations((prev) =>
+            prev.map((c) =>
+              c.id === payload?.conversation_id
+                ? {
+                    ...c,
+                    encryptionEpoch:
+                      payload?.encryption_epoch ?? c.encryptionEpoch,
+                  }
+                : c,
+            ),
+          );
+          showToast("Group encryption keys rotated due to membership change.", "info");
+          return;
+        }
+
+        if (eventType === "conversation.disappearing_updated") {
+          const targetConvId = payload?.conversation_id;
+          setConversations((prev) =>
+            prev.map((c) =>
+              c.id === targetConvId
+                ? {
+                    ...c,
+                    disappearingSeconds: payload?.disappearing_seconds ?? null,
+                  }
+                : c,
+            ),
+          );
+          return;
+        }
+
+
         if (eventType === "error") {
           const errMsg = payload?.detail || payload?.message;
           if (errMsg) showToast(errMsg, "error");
@@ -410,6 +540,15 @@ export function ChatProvider({ children }) {
     };
   }, [isAuthenticated, activeChatId, refreshConversations, showToast]);
 
+
+  const subscribePresenceEvents = useCallback((listener) => {
+     if (typeof listener !== "function") return () => {};
+     presenceListenersRef.current.add(listener);
+     return () => {
+       presenceListenersRef.current.delete(listener);
+     };
+   }, []);
+
   const openChat = useCallback((id) => {
     setActiveChatId(id);
     setMobileView("chat");
@@ -428,6 +567,45 @@ export function ChatProvider({ children }) {
    * Sends a text message with optimistic rendering and client_msg_id deduplication.
    * Uses the live WebSocket when connected, falling back cleanly to REST.
    */
+  const appendConfirmedMessage = useCallback(
+    (conversationId, confirmed) => {
+      if (!confirmed || !conversationId) return;
+      if (conversationId === activeChatIdRef.current) {
+        setMessages((prev) => upsertMessage(prev, confirmed));
+      }
+      const preview = confirmed.is_deleted
+        ? "This message was deleted"
+        : confirmed.content ||
+          MESSAGE_TYPE_LABELS[confirmed.message_type] ||
+          "";
+      setConversations((prev) => {
+        const exists = prev.some((c) => c.id === conversationId);
+        if (!exists) {
+          void refreshConversations();
+          return prev;
+        }
+        return prev
+          .map((c) =>
+            c.id === conversationId
+              ? {
+                  ...c,
+                  lastMessagePreview: preview,
+                  updated_at: confirmed.created_at,
+                  unread_count: 0,
+                }
+              : c,
+          )
+          .sort((a, b) =>
+            String(b.updated_at || "").localeCompare(
+              String(a.updated_at || ""),
+            ),
+          );
+      });
+    },
+    [refreshConversations],
+  );
+
+  
   const sendChatMessage = useCallback(
     async (conversationId, { content, replyTo = null }) => {
       const cleanContent = String(content || "").trim();
@@ -436,6 +614,24 @@ export function ChatProvider({ children }) {
       const clientMsgId = generateClientMsgId();
       const nowIso = new Date().toISOString();
       const me = userRef.current;
+      const useE2EE = e2eeByConvRef.current[conversationId] ?? true;
+      const conv = conversationsRef.current.find((c) => c.id === conversationId);
+
+      let encResult = null;
+      if (useE2EE && me?.id && conv) {
+        const participantUserIds = (conv.participants || []).map((p) => p.id);
+        encResult = await encryptTextForParticipants({
+          senderUserId: me.id,
+          participantUserIds,
+          plaintext: cleanContent,
+          epoch: conv.encryptionEpoch || 1,
+        });
+        if (encResult.noRecipientDevices) {
+          throw new Error(
+            "Recipient hasn't set up encryption keys yet. Click the lock icon at the top of the chat to send a standard message.",
+          );
+        }
+      }
 
       const optimisticMsg = normalizeMessage({
         id: `temp-${clientMsgId}`,
@@ -444,6 +640,7 @@ export function ChatProvider({ children }) {
         sender: me,
         sender_id: me?.id,
         content: cleanContent,
+        is_encrypted: Boolean(encResult),
         reply_to_id: replyTo?.id || null,
         reply_to: replyTo || null,
         status: "sending",
@@ -471,13 +668,27 @@ export function ChatProvider({ children }) {
           ),
       );
 
+      const wirePayload = encResult
+        ? {
+            content: "",
+            is_encrypted: true,
+            encryption_version: 1,
+            sender_device_id: encResult.senderDeviceId,
+            encrypted_payload: encResult.envelope,
+            client_msg_id: clientMsgId,
+            ...(replyTo?.id ? { reply_to_id: replyTo.id } : {}),
+          }
+        : {
+            content: cleanContent,
+            client_msg_id: clientMsgId,
+            ...(replyTo?.id ? { reply_to_id: replyTo.id } : {}),
+          };
+
       const wsSent =
         conversationId === activeChatIdRef.current &&
         chatSocketRef.current?.send({
           action: "message.send",
-          content: cleanContent,
-          client_msg_id: clientMsgId,
-          ...(replyTo?.id ? { reply_to_id: replyTo.id } : {}),
+          ...wirePayload,
         });
 
       if (wsSent) {
@@ -485,11 +696,11 @@ export function ChatProvider({ children }) {
       }
 
       try {
-        const confirmed = await sendMessageRest(conversationId, {
-          content: cleanContent,
-          reply_to_id: replyTo?.id || null,
-          client_msg_id: clientMsgId,
-        });
+        const confirmed = await sendMessageRest(conversationId, wirePayload);
+        if (confirmed?.id && encResult) {
+          cachePlaintext(confirmed.id, cleanContent);
+          confirmed.content = cleanContent;
+        }
         setMessages((prev) => upsertMessage(prev, confirmed));
         return confirmed;
       } catch (err) {
@@ -501,6 +712,30 @@ export function ChatProvider({ children }) {
     },
     [],
   );
+
+  const hydrateDecryptedMessages = useCallback(
+    async (rawList) => {
+      if (!user?.id || !Array.isArray(rawList) || rawList.length === 0) return rawList;
+      return Promise.all(
+        rawList.map(async (m) => {
+          if (!m.is_encrypted || m.is_deleted) return m;
+          try {
+            const plain = await decryptMessageText(user.id, m);
+            cachePlaintext(m.id, plain);
+            return { ...m, content: plain, decryptionError: false };
+          } catch {
+            return {
+              ...m,
+              content: "Encrypted message (key unavailable on this device)",
+              decryptionError: true,
+            };
+          }
+        }),
+      );
+    },
+    [user],
+  );
+
 
   const editChatMessage = useCallback(
     async (conversationId, messageId, newContent) => {
@@ -578,6 +813,27 @@ export function ChatProvider({ children }) {
     [],
   );
 
+  const reactToChatMessage = useCallback(
+    async (conversationId, messageId, emoji) => {
+      const clean = String(emoji || "").trim();
+      const wsSent =
+        conversationId === activeChatIdRef.current &&
+        chatSocketRef.current?.send({
+          action: "message.react",
+          message_id: messageId,
+          emoji: clean,
+        });
+      if (!wsSent) {
+        const updated = clean
+          ? await reactToMessageRest(messageId, clean)
+          : await removeMessageReactionRest(messageId);
+        setMessages((prev) => upsertMessage(prev, updated));
+      }
+    },
+    [],
+  );
+
+
   const setConversationMuted = useCallback(async (conversationId, isMuted) => {
     await toggleConversationMute(conversationId, isMuted);
     setConversations((prev) =>
@@ -611,13 +867,21 @@ export function ChatProvider({ children }) {
       setHasUnviewedStatuses,
       statusFeedVersion,
       bumpStatusFeedVersion,
+      pinnedVersion,
+      appendConfirmedMessage,
       sendChatMessage,
+      reactToChatMessage,
       editChatMessage,
       removeMessageForMe,
       removeMessageForEveryone,
       sendTyping,
       acknowledgeConversationRead,
       setConversationMuted,
+      subscribePresenceEvents,
+      hydrateDecryptedMessages,
+      e2eeByConversation,
+      toggleConversationE2EE,
+      // encryptBytesForParticipants,
     }),
     [
       activeChatId,
@@ -638,13 +902,21 @@ export function ChatProvider({ children }) {
       hasUnviewedStatuses,
       statusFeedVersion,
       bumpStatusFeedVersion,
+      pinnedVersion,
+      appendConfirmedMessage,
       sendChatMessage,
+      reactToChatMessage,
       editChatMessage,
       removeMessageForMe,
       removeMessageForEveryone,
       sendTyping,
       acknowledgeConversationRead,
       setConversationMuted,
+      subscribePresenceEvents,
+      hydrateDecryptedMessages,
+      e2eeByConversation,
+      toggleConversationE2EE,
+      // encryptBytesForParticipants,
     ],
   );
 

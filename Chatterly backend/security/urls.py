@@ -1,0 +1,36 @@
+from django.urls import path
+from .views import (
+    AbuseReportListCreateView,
+    AbuseReportReviewView,
+    CryptoDeviceDetailView,
+    CryptoDeviceListCreateView,
+    DevicePreKeysReplenishView,
+    RevokeOtherSessionsView,
+    RevokeSessionView,
+    SecurityActivityListView,
+    TwoFactorDisableView,
+    TwoFactorEnableConfirmView,
+    TwoFactorRegenerateCodesView,
+    TwoFactorSetupView,
+    TwoFactorStatusView,
+    UserKeyBundlesView,
+    UserSessionListView,
+)
+
+urlpatterns = [
+    path("devices/", CryptoDeviceListCreateView.as_view(), name="security-devices"),
+    path("devices/<uuid:device_id>/", CryptoDeviceDetailView.as_view(), name="security-device-detail"),
+    path("devices/<uuid:device_id>/prekeys/", DevicePreKeysReplenishView.as_view(), name="security-device-prekeys"),
+    path("keys/<int:user_id>/", UserKeyBundlesView.as_view(), name="security-user-key-bundles"),
+    path("sessions/", UserSessionListView.as_view(), name="security-sessions"),
+    path("sessions/revoke-others/", RevokeOtherSessionsView.as_view(), name="security-sessions-revoke-others"),
+    path("sessions/<uuid:session_id>/revoke/", RevokeSessionView.as_view(), name="security-session-revoke"),
+    path("2fa/", TwoFactorStatusView.as_view(), name="security-2fa-status"),
+    path("2fa/setup/", TwoFactorSetupView.as_view(), name="security-2fa-setup"),
+    path("2fa/enable/", TwoFactorEnableConfirmView.as_view(), name="security-2fa-enable"),
+    path("2fa/disable/", TwoFactorDisableView.as_view(), name="security-2fa-disable"),
+    path("2fa/recovery-codes/", TwoFactorRegenerateCodesView.as_view(), name="security-2fa-recovery-codes"),
+    path("activity/", SecurityActivityListView.as_view(), name="security-activity"),
+    path("reports/", AbuseReportListCreateView.as_view(), name="security-reports"),
+    path("reports/<uuid:report_id>/review/", AbuseReportReviewView.as_view(), name="security-report-review"),
+]

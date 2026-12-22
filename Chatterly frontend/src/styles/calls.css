@@ -1,0 +1,439 @@
+/* ---------- Phase 5: Voice & Video Calling UI ---------- */
+.incoming-call-backdrop,
+.active-call-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 340;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(2, 6, 23, 0.88);
+  backdrop-filter: blur(8px);
+}
+
+.incoming-call-card {
+  width: min(100%, 380px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+  padding: 28px 24px;
+  border-radius: 24px;
+  background: var(--surface, #0f172a);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+}
+
+.incoming-call-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.incoming-call-avatar-ring {
+  padding: 6px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  animation: call-ring-pulse 1.5s ease-in-out infinite;
+}
+
+.incoming-call-card h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.incoming-call-sub {
+  margin: -6px 0 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.incoming-call-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 32px;
+  margin-top: 10px;
+}
+
+.call-circle-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.call-circle-btn svg {
+  width: 56px;
+  height: 56px;
+  padding: 16px;
+  border-radius: 50%;
+  color: #ffffff;
+}
+
+.call-circle-btn.is-decline svg {
+  background: #ef4444;
+}
+
+.call-circle-btn.is-accept svg {
+  background: #22c55e;
+}
+
+/* Active Call Shell */
+.active-call-shell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 980px);
+  height: min(100%, 720px);
+  max-height: calc(100dvh - 32px);
+  border-radius: 22px;
+  overflow: hidden;
+  background: #0b1120;
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
+}
+
+.active-call-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 18px;
+  background: rgba(15, 23, 42, 0.85);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.active-call-status-pill,
+.active-call-count-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 0.74rem;
+}
+
+.active-call-header-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.call-device-popover {
+  position: absolute;
+  top: 62px;
+  right: 18px;
+  z-index: 25;
+  width: min(300px, calc(100% - 36px));
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  background: #1e293b;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.call-device-popover label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.call-device-popover select {
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: #0f172a;
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.active-call-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.voice-call-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  padding: 24px;
+}
+
+.voice-call-avatar-wrap {
+  padding: 6px;
+  border-radius: 50%;
+  border: 3px solid transparent;
+  transition: border-color 150ms ease;
+}
+
+.voice-call-avatar-wrap.is-speaking {
+  border-color: #22c55e;
+}
+
+.direct-video-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  background: #020617;
+}
+
+.remote-video-full,
+.remote-video-full video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.local-pip-video {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  width: 168px;
+  height: 118px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  background: #0f172a;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+}
+
+.local-pip-video video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.call-video-mirror {
+  transform: scaleX(-1);
+}
+
+/* Group Call Grid */
+.group-call-grid {
+  width: 100%;
+  height: 100%;
+  padding: 14px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+  overflow-y: auto;
+}
+
+.group-call-tile {
+  position: relative;
+  min-height: 170px;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #131c31;
+  border: 2px solid rgba(255, 255, 255, 0.1);
+  display: grid;
+  place-items: center;
+}
+
+.group-call-tile.is-speaking {
+  border-color: #22c55e;
+}
+
+.group-tile-video-wrap,
+.group-call-tile video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.group-tile-label {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  background: rgba(2, 6, 23, 0.72);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+/* Bottom Controls */
+.active-call-controls {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+  background: rgba(15, 23, 42, 0.92);
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.call-ctrl-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 64px;
+  min-height: 54px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #f8fafc;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.call-ctrl-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.call-ctrl-btn.is-active-off {
+  background: rgba(239, 68, 68, 0.25);
+  color: #fca5a5;
+}
+
+.call-ctrl-btn.is-sharing {
+  background: rgba(34, 197, 94, 0.25);
+  color: #86efac;
+}
+
+.call-ctrl-btn.is-hangup {
+  background: #ef4444;
+  color: #ffffff;
+}
+
+/* Minimized Floating PiP Pill */
+.call-pip-bar {
+  position: fixed;
+  top: 14px;
+  right: 16px;
+  z-index: 330;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: 14px;
+  background: #0f172a;
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: var(--shadow-lg);
+}
+
+.call-pip-info {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+}
+
+.call-pip-info strong {
+  display: block;
+  font-size: 0.78rem;
+}
+
+.call-pip-info small {
+  font-size: 0.68rem;
+  color: #94a3b8;
+}
+
+.call-live-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #22c55e;
+  animation: call-ring-pulse 1.4s infinite;
+}
+
+.call-pip-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.call-mini-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.call-mini-btn.is-off,
+.call-mini-btn.is-end {
+  background: #ef4444;
+}
+
+/* Live Group Call Banner in Chat */
+.group-live-call-banner {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 16px;
+  background: color-mix(in srgb, #22c55e 14%, var(--surface));
+  border-bottom: 1px solid var(--border);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.group-live-call-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #15803d;
+}
+
+[data-theme="dark"] .group-live-call-info {
+  color: #4ade80;
+}
+
+@keyframes call-ring-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.04); }
+}
+
+@media (max-width: 640px) {
+  .active-call-backdrop {
+    padding: 0;
+  }
+  .active-call-shell {
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+  .local-pip-video {
+    width: 112px;
+    height: 152px;
+    right: 12px;
+    bottom: 12px;
+  }
+}

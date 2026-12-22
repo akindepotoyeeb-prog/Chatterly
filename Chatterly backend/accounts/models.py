@@ -20,6 +20,7 @@ class User(AbstractUser):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    
     def __str__(self):
         return self.username
 
@@ -68,6 +69,26 @@ class UserPrivacySettings(models.Model):
     allow_email_discovery = models.BooleanField(default=True)
     allow_phone_discovery = models.BooleanField(default=True)
     allow_friend_requests = models.BooleanField(default=True)
+
+    who_can_message = models.CharField(
+        max_length=20,
+        choices=Visibility.choices,
+        default=Visibility.FRIENDS,
+    )
+    who_can_call = models.CharField(
+        max_length=20,
+        choices=Visibility.choices,
+        default=Visibility.FRIENDS,
+    )
+    who_can_add_to_groups = models.CharField(
+        max_length=20,
+        choices=Visibility.choices,
+        default=Visibility.FRIENDS,
+    )
+    read_receipts_enabled = models.BooleanField(default=True)
+    typing_indicators_enabled = models.BooleanField(default=True)
+
+
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

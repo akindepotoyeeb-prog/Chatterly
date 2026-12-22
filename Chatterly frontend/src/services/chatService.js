@@ -7,9 +7,13 @@ function unwrapList(data) {
   return [];
 }
 
-/**
- * Normalizes a participant entry from ConversationSerializer.
- */
+const MESSAGE_TYPE_PREVIEWS = {
+  image: "Photo",
+  video: "Video",
+  document: "Document",
+  voice: "Voice note",
+};
+
 export function normalizeParticipant(raw) {
   if (!raw) return null;
   const userObj = raw.user && typeof raw.user === "object" ? raw.user : raw;
@@ -21,11 +25,10 @@ export function normalizeParticipant(raw) {
   };
 }
 
-/**
- * Normalizes a conversation object so both Dashboard sidebar and GroupInfoDrawer
- * have consistent displayTitle, displayAvatar, otherParticipant, and unread_count.
- */
 export function normalizeConversation(raw, currentUserId = null) {
+
+  
+
   if (!raw) return null;
 
   const participants = Array.isArray(raw.participants)
@@ -53,7 +56,9 @@ export function normalizeConversation(raw, currentUserId = null) {
   const lastMessagePreview = lastMsgObj
     ? lastMsgObj.is_deleted
       ? "This message was deleted"
-      : lastMsgObj.content || ""
+      : lastMsgObj.content ||
+        MESSAGE_TYPE_PREVIEWS[lastMsgObj.message_type] ||
+        ""
     : typeof raw.last_message === "string"
       ? raw.last_message
       : "";
@@ -67,9 +72,13 @@ export function normalizeConversation(raw, currentUserId = null) {
     displayTitle,
     displayAvatar,
     otherParticipant,
+
     participants,
     my_role: raw.my_role || "member",
     is_muted: Boolean(raw.is_muted),
+    is_archived: Boolean(raw.is_archived),
+    archived_at: raw.archived_at || null,
+    pinned_count: Number(raw.pinned_count ?? 0),
     unread_count: Number(raw.unread_count ?? raw.unread ?? 0),
     last_message: lastMsgObj,
     lastMessagePreview,
@@ -80,14 +89,40 @@ export function normalizeConversation(raw, currentUserId = null) {
       raw.created_at ||
       null,
     created_at: raw.created_at || null,
+    disappearingSeconds: raw.disappearing_seconds ?? null,
+    encryptionEpoch: raw.encryption_epoch ?? 1,
   };
 }
+
+export async function setConversationDisappearing(conversationId, disappearingSeconds) {
+  return request(`/api/conversations/${conversationId}/disappearing/`, {
+    method: "POST",
+    auth: true,
+    body: { disappearing_seconds: disappearingSeconds },
+  });
+}
+
 
 export async function getConversations(currentUserId = null) {
   const data = await request("/api/conversations/", { auth: true });
   return unwrapList(data).map((item) =>
     normalizeConversation(item, currentUserId),
   );
+}
+
+export async function getArchivedConversations(currentUserId = null) {
+  const data = await request("/api/conversations/?archived=true", { auth: true });
+  return unwrapList(data).map((item) =>
+    normalizeConversation(item, currentUserId),
+  );
+}
+
+export async function toggleConversationArchive(conversationId, isArchived) {
+  return request(`/api/conversations/${conversationId}/archive/`, {
+    method: "POST",
+    auth: true,
+    body: { is_archived: Boolean(isArchived) },
+  });
 }
 
 export async function getConversationDetail(conversationId, currentUserId = null) {

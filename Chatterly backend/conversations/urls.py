@@ -10,6 +10,7 @@ from .views import (
     LeaveGroupView,
     MuteConversationView,
     ArchiveConversationView,
+    DisappearingMessagesSettingView,
 )
 
 urlpatterns = [
@@ -23,4 +24,5 @@ urlpatterns = [
     path("<uuid:conversation_id>/leave/", LeaveGroupView.as_view(), name="group-leave"),
     path("<uuid:conversation_id>/mute/", MuteConversationView.as_view(), name="conversation-mute"),
     path("<uuid:conversation_id>/archive/", ArchiveConversationView.as_view(), name="conversation-archive"),
+    path("<uuid:conversation_id>/disappearing/", DisappearingMessagesSettingView.as_view(), name="conversation-disappearing"),
 ]

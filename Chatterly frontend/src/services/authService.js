@@ -9,6 +9,10 @@ import {
   clearVerificationSession,
 } from "./api.js";
 
+import { clearCurrentSessionId, saveCurrentSessionId } from "./securityService.js";
+import { clearDecryptedCache } from "../utils/cryptoEngine.js";
+
+
 export async function getCurrentUser() {
   if (!getAccessToken() && !getRefreshToken()) return null;
 
@@ -55,11 +59,22 @@ export async function confirmVerificationCode({ channel = "email", code }) {
   return data;
 }
 
-export async function signIn({ identifier, password }) {
+export async function signIn({ identifier, password, totp_code = "", recovery_code = "" }) {
+  const body = { identifier, password };
+  if (totp_code) body.totp_code = totp_code;
+  if (recovery_code) body.recovery_code = recovery_code;
+
   const data = await request("/api/auth/login/", {
     method: "POST",
-    body: { identifier, password },
+    body,
   });
+
+  if (data?.requires_2fa) {
+    return {
+      requires_2fa: true,
+      detail: data.detail || "Enter your 6-digit authenticator code or a recovery code.",
+    };
+  }
 
   if (!data?.access || !data?.refresh || !data?.user) {
     throw new ApiError("The server returned an incomplete login response.");
@@ -70,8 +85,14 @@ export async function signIn({ identifier, password }) {
     access: data.access,
     refresh: data.refresh,
   });
+  if (data.session_id) {
+    saveCurrentSessionId(data.session_id);
+  }
 
-  return data.user;
+  return {
+    requires_2fa: false,
+    user: data.user,
+  };
 }
 
 export async function requestPasswordReset({ email }) {
@@ -134,6 +155,8 @@ export async function signOut() {
   } finally {
     clearTokens();
     clearVerificationSession();
+    clearCurrentSessionId();
+    clearDecryptedCache();
   }
 }
 

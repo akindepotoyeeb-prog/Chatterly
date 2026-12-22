@@ -6,6 +6,7 @@ import { ThemeProvider } from "./context/ThemeContext.jsx";
 import { ToastProvider } from "./context/ToastContext.jsx";
 import { AuthProvider } from "./context/AuthContext.jsx";
 import { ChatProvider } from "./context/ChatContext.jsx";
+import { CallProvider } from "./context/CallContext.jsx";
 import "./styles/variables.css";
 import "./styles/global.css";
 import "./styles/common.css";
@@ -20,7 +21,9 @@ createRoot(document.getElementById("root")).render(
         <ToastProvider>
           <AuthProvider>
             <ChatProvider>
-              <App />
+              <CallProvider>
+                <App />
+              </CallProvider>
             </ChatProvider>
           </AuthProvider>
         </ToastProvider>

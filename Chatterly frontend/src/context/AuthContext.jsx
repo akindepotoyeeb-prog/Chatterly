@@ -45,10 +45,13 @@ export function AuthProvider({ children }) {
   }, []);
 
   const signIn = useCallback(async (credentials) => {
-    const authenticatedUser = await authService.signIn(credentials);
-    setUser(authenticatedUser);
-    return authenticatedUser;
+    const result = await authService.signIn(credentials);
+    if (!result?.requires_2fa && result?.user) {
+      setUser(result.user);
+    }
+    return result;
   }, []);
+
 
   const signUp = useCallback(async (details) => {
     // Registration creates an unverified account and issues a restricted

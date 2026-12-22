@@ -27,6 +27,9 @@ urlpatterns = [
     path("api/messages/", include("messaging.urls")),
     path("api/notifications/", include("notifications.urls")),
     path("api/statuses/", include("statuses.urls")),
+    path("api/calls/", include("calls.urls")),
+    path("api/security/", include("security.urls")),
+
 ]
 
 

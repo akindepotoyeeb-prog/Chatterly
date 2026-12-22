@@ -8,6 +8,8 @@ import {
   Inbox,
   MessageCircle,
   UserPlus,
+  PhoneMissed,
+  ShieldAlert,
 } from "lucide-react";
 
 import WorkspacePage from "./WorkspacePage.jsx";
@@ -38,6 +40,8 @@ function getNotificationIcon(notif) {
   const type = String(notif.type || "").toLowerCase();
   if (type.includes("status")) return <CircleDashed size={18} />;
   if (type.includes("friend")) return <UserPlus size={18} />;
+  if (type.includes("security")) return <ShieldAlert size={18} />;
+  if (type.includes("call")) return <PhoneMissed size={18} />;
   if (type.includes("message") || notif.data?.conversation_id) {
     return <MessageCircle size={18} />;
   }
@@ -51,7 +55,7 @@ export default function NotificationsPage() {
   const { openChat, latestNotification, setUnreadNotificationsCount } =
     useChatUI();
 
-  const [items, setItems] = useState();
+  const [items, setItems] = useState([]);
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -181,6 +185,12 @@ export default function NotificationsPage() {
 
     if (type.includes("friend")) {
       navigate("/app/contacts");
+    }
+    if (type.includes("call") || notif.data?.call_id) {
+      navigate("/app/calls");
+    }
+    if (type.includes("security") || notif.data?.call_id) {
+      navigate("/app/security");
     }
   }
 
