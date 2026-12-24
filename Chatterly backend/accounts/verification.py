@@ -174,6 +174,9 @@ def deliver_verification_code(channel, destination, code, purpose):
                 },
                 timeout=15,
             )
+            if not response.ok:
+                print("BREVO ERROR:", response.status_code, response.text, flush=True)
+         
             response.raise_for_status()
         else:
             email = EmailMultiAlternatives(
