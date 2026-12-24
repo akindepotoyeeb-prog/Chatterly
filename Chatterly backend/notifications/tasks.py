@@ -1,10 +1,12 @@
 import logging
+import os
 from celery import shared_task
 from django.conf import settings
 from django.db import transaction
 from .services import create_notification
 
 logger = logging.getLogger(__name__)
+
 
 @shared_task(bind=True, max_retries=3, default_retry_delay=5)
 def dispatch_notification_task(
@@ -31,6 +33,7 @@ def dispatch_notification_task(
         "created": created,
     }
 
+
 def queue_notification(
     recipient_id: int,
     notification_type: str,
@@ -51,11 +54,17 @@ def queue_notification(
     }
 
     def _dispatch():
-        try:
-            dispatch_notification_task.delay(**payload)
-        except Exception:
-            logger.debug("Celery broker unavailable; creating notification synchronously.")
-            create_notification(**payload)
+        use_broker = (
+            os.getenv("CELERY_USE_BROKER", "False").strip().lower() == "true"
+            and bool(getattr(settings, "CELERY_BROKER_URL", None))
+        )
+        if use_broker or getattr(settings, "CELERY_TASK_ALWAYS_EAGER", False):
+            try:
+                dispatch_notification_task.delay(**payload)
+                return
+            except Exception:
+                logger.debug("Celery broker unavailable; creating notification synchronously.")
+        create_notification(**payload)
 
     if getattr(settings, "CELERY_TASK_ALWAYS_EAGER", False):
         _dispatch()

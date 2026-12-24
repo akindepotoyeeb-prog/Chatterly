@@ -30,9 +30,9 @@ def _parse_csv_env(name: str, default: list[str] | None = None) -> list[str]:
 
 def build_ice_servers_payload(user_id: int) -> dict:
     """
-    Build WebRTC iceServers config with public STUN and short-lived
-    HMAC-SHA1 coturn REST API credentials (RFC 5389 / coturn use-auth-secret).
-    Never exposes static TURN credentials.
+    Build WebRTC iceServers config with public STUN and either:
+    - Short-lived HMAC-SHA1 coturn REST API credentials (TURN_SECRET), or
+    - Static free-tier TURN credentials (TURN_USERNAME + TURN_CREDENTIAL).
     """
     stun_urls = _parse_csv_env("STUN_URLS", DEFAULT_STUN_URLS)
     ice_servers = []
@@ -41,6 +41,9 @@ def build_ice_servers_payload(user_id: int) -> dict:
 
     turn_urls = _parse_csv_env("TURN_URLS", [])
     turn_secret = _get_setting_or_env("TURN_SECRET", "")
+    turn_username = _get_setting_or_env("TURN_USERNAME", "")
+    turn_credential = _get_setting_or_env("TURN_CREDENTIAL", "")
+
     if turn_urls and turn_secret:
         expiry = int(time.time()) + TURN_CREDENTIAL_TTL_SECONDS
         username = f"{expiry}:{int(user_id)}"
@@ -57,12 +60,21 @@ def build_ice_servers_payload(user_id: int) -> dict:
                 "credential": credential,
             }
         )
+    elif turn_urls and turn_username and turn_credential:
+        ice_servers.append(
+            {
+                "urls": turn_urls,
+                "username": turn_username,
+                "credential": turn_credential,
+            }
+        )
 
     return {
         "iceServers": ice_servers,
         "iceTransportPolicy": _get_setting_or_env("WEBRTC_ICE_TRANSPORT_POLICY", "all"),
         "ttl": TURN_CREDENTIAL_TTL_SECONDS,
     }
+
 
 def get_sfu_config() -> dict:
     livekit_url = _get_setting_or_env("LIVEKIT_URL", "")

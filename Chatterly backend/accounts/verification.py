@@ -151,14 +151,40 @@ def deliver_verification_code(channel, destination, code, purpose):
             "This is an automated email. Please do not reply."
         )
 
-        email = EmailMultiAlternatives(
-            subject=subject,
-            body=text_content,
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            to=[destination],
-        )
-        email.attach_alternative(html_content, "text/html")
-        email.send(fail_silently=False)
+        brevo_api_key = os.getenv("BREVO_API_KEY", "").strip()
+        if brevo_api_key:
+            sender_email = (
+                os.getenv("BREVO_SENDER_EMAIL", "").strip()
+                or settings.DEFAULT_FROM_EMAIL
+            )
+            sender_name = os.getenv("BREVO_SENDER_NAME", "Chatterly").strip()
+            response = requests.post(
+                "https://brevo.com",
+                headers={
+                    "api-key": brevo_api_key,
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                },
+                json={
+                    "sender": {"name": sender_name, "email": sender_email},
+                    "to": [{"email": destination}],
+                    "subject": subject,
+                    "htmlContent": html_content,
+                    "textContent": text_content,
+                },
+                timeout=15,
+            )
+            response.raise_for_status()
+        else:
+            email = EmailMultiAlternatives(
+                subject=subject,
+                body=text_content,
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                to=[destination],
+            )
+            email.attach_alternative(html_content, "text/html")
+            email.send(fail_silently=False)
+
 
     elif channel == VerificationCode.Channel.SMS:
         api_key = os.getenv("TERMII_API_KEY")

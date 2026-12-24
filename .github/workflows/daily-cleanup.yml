@@ -1,0 +1,16 @@
+name: Daily Chatterly Maintenance Cleanup
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+jobs:
+  run-cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger backend maintenance cleanup
+        run: |
+          curl --fail --silent --show-error --max-time 90 \
+            -X POST "${{ secrets.BACKEND_URL }}/api/internal/maintenance/cleanup/" \
+            -H "X-Maintenance-Token: ${{ secrets.MAINTENANCE_CRON_TOKEN }}"

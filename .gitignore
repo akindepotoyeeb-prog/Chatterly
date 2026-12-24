@@ -16,6 +16,7 @@ __pycache__/
 .venv/
 venv/
 env/
+.env.*
 
 # Django
 *.log
@@ -36,3 +37,12 @@ staticfiles/
 .idea/
 .DS_Store
 Thumbs.db
+
+
+Chatterly backend/sqlite_data.json
+Chatterly backend/media/
+Chatterly backend/profile_pictures/
+Chatterly backend/staticfiles/
+sqlite_data.json
+
+

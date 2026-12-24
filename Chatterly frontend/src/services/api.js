@@ -166,15 +166,30 @@ export async function request(
   }
 
   let response;
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 65000);
+  const wakeTimerId = window.setTimeout(() => {
+    window.dispatchEvent(new CustomEvent("server:waking"));
+  }, 3500);
+
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       method,
       headers: requestHeaders,
       body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
+      signal: controller.signal,
     });
-  } catch {
-    throw new ApiError("Could not reach the server. Check that Django is running.");
+    window.dispatchEvent(new CustomEvent("server:awake"));
+  } catch (err) {
+    if (err?.name === "AbortError") {
+      throw new ApiError("Server took too long to respond while waking up. Please try again.");
+    }
+    throw new ApiError("Could not reach the server. Check your connection or wait a moment for the server to wake up.");
+  } finally {
+    window.clearTimeout(timeoutId);
+    window.clearTimeout(wakeTimerId);
   }
+
 
   // Attempt one automatic refresh if an authenticated access token expired
   if (response.status === 401 && auth && !verificationAuth && !_retried && getRefreshToken()) {
