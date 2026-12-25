@@ -1,107 +1,137 @@
-# Chatterly
+Chatterly
 
-Chatterly is a conversation-focused messaging app with a React/Vite frontend and a Django REST API. The backend currently provides account registration, email/phone verification, JWT login, profile lookup, password changes and resets, and contact changes. The frontend sign-in service talks to this API; some chat/profile services still use demo data. The complete verification, account-creation, and password-reset flows are not yet connected through frontend screens.
+Chatterly is a full-stack, real-time messaging and social communication platform built with Django 6 / Django REST Framework / Django Channels (ASGI) and React 19 / Vite.
+• Live Web App: https://chatterly-c.vercel.app
+• Backend API: https://chatterly-v1os.onrender.com
 
-## Repository layout
+Key Features
 
-- `Chatterly frontend/` — React application, Vite configuration, and browser-side API/auth services.
-- `Chatterly backend/` — Django project, `accounts` API, SQLite development database, and email/SMS verification tasks.
+• Authentication & Account Security: Email registration with 6-digit OTP verification, JWT authentication (SimpleJWT with token rotation & blacklisting), password reset/change flows, TOTP two-factor authentication (2FA) with recovery codes, and active session/device tracking.
+• Friends & Privacy Controls: Global user search, privacy-preserving contact discovery, friend requests, blocking, granular visibility settings (last seen, profile photo, about, online status), and read-receipt toggles.
+• Real-Time Direct & Group Messaging: Instant messaging over WebSockets (Daphne + Django Channels + Redis), typing indicators, delivery/read receipts, replies, message editing, delete-for-me / delete-for-everyone, emoji reactions, forwarding, pinned messages, archived chats, disappearing messages, and full-text search.
+• Rich Media & View-Once Attachments: Encrypted and standard uploads for photos, videos, documents, and voice notes with waveform visualization, authorized streaming downloads, view-once media consumption, and S3-compatible object storage.
+• Statuses & Stories: 24-hour text, image, and video stories with custom audience privacy, muting, viewer lists, and status replies.
+• Voice, Video & Group Calling: 1-on-1 WebRTC audio/video calling with STUN/TURN NAT traversal, device switching, screen sharing, and LiveKit Cloud integration for group calls.
+• End-to-End Encryption (E2EE) & Moderation: Client-side Web Crypto API (P-256 ECDH + AES-256-GCM) device key management in IndexedDB, safety-number fingerprint verification, and user/message abuse reporting.
+• Responsive UI & Themes: Light, dark, and system themes across desktop, tablet, and mobile viewports.
 
-## Requirements
+Architecture & Tech Stack
 
-- Node.js and npm
-- Python 3.12 or later (use a version supported by the installed Django release)
-- Redis for queued verification-code delivery through Celery
-- SMTP credentials for email codes; Termii credentials for SMS codes
 
-## Development setup
+Layer	Technology
+Frontend
+	React 19, Vite, React Router, Context API, Web Crypto API, IndexedDB, Custom CSS Variables
+Backend API & ASGI
+	Python 3.13+, Django, Django REST Framework, Daphne, Django Channels
+Database & Cache
+	PostgreSQL (Neon), Redis (Upstash)
+Object Storage
+	S3-compatible Storage (django-storages + boto3 on Supabase Storage / Cloudflare R2)
+Calling & Media
+	WebRTC + Metered TURN Relay (1-on-1), LiveKit Cloud (Group Calls)
+Transactional Email
+	Brevo v3 Transactional HTTPS API (with SMTP fallback)
+Background & Scheduled Jobs
+	Celery + Celery Beat (optional worker) & GitHub Actions daily maintenance cron
+Hosting
+	Vercel (Frontend), Render (Backend ASGI Web Service)
 
-### Backend
+Architecture & Tech StackExport to Sheets
 
-In a terminal, change to `Chatterly backend/`, create and activate a virtual environment, then install dependencies:
+Repository Layout
 
-```powershell
-py -m venv .venv
+Show Code
+Download diagram SVG
+
+Local Development Setup
+
+
+1. Backend (Chatterly backend/)
+
+bash
+cd "Chatterly backend"
+python -m venv .venv
+# Windows PowerShell:
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-```
+# macOS / Linux:
+# source .venv/bin/activate
 
-Create `Chatterly backend/.env` (do not commit it) with these settings:
-
-```dotenv
+pip install -r requirements.txt
+Use code with caution.
+Create Chatterly backend/.env (ignored by Git):
+env
 DJANGO_SECRET_KEY=replace-with-a-long-random-secret
-SMTP_SERVER=smtp.example.com
-SMTP_PORT=587
-EMAIL_HOST_USER=your-smtp-user
-EMAIL_HOST_PASSWORD=your-smtp-password
-CELERY_BROKER_URL=redis://127.0.0.1:6379/0
-CELERY_RESULT_BACKEND=redis://127.0.0.1:6379/0
-TERMII_API_KEY=your-termii-api-key
-TERMII_SENDER_ID=your-approved-sender-id
-```
+DJANGO_DEBUG=True
+DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1
+FRONTEND_URL=http://localhost:5173
 
-Email and SMS credentials are only needed for sending verification/reset codes. The current backend expects `DJANGO_SECRET_KEY` at startup. The configured email sender is currently hard-coded in Django settings and should be updated there for a real deployment. The SMS integration uses Termii; SMS delivery is not simulated.
+# PostgreSQL (or leave unset to use local PostgreSQL defaults)
+DATABASE_URL=postgresql://chatterly_user:your_password@127.0.0.1:5432/chatterly_db
 
-Start Redis, then run migrations and the API server:
+# Redis (Channels & Throttling)
+REDIS_URL=redis://127.0.0.1:6379/0
 
-```powershell
+# Optional: Auto-verify emails during local testing
+AUTO_VERIFY_EMAIL=True
+
+# Optional: Brevo Transactional Email API
+BREVO_API_KEY=
+BREVO_SENDER_EMAIL=
+BREVO_SENDER_NAME=Chatterly
+
+# Optional: S3-Compatible Media Storage (uses local media/ when unset)
+S3_BUCKET_NAME=
+S3_ENDPOINT_URL=
+S3_REGION_NAME=
+S3_ACCESS_KEY_ID=
+S3_SECRET_ACCESS_KEY=
+
+# Optional: WebRTC TURN & LiveKit
+TURN_URLS=
+TURN_USERNAME=
+TURN_CREDENTIAL=
+LIVEKIT_URL=
+LIVEKIT_API_KEY=
+LIVEKIT_API_SECRET=
+
+# Security & Maintenance
+CONTACT_DISCOVERY_PEPPER=replace-with-random-pepper
+MAINTENANCE_CRON_TOKEN=replace-with-random-token
+Use code with caution.
+Run migrations and start the ASGI server:
+bash
 python manage.py migrate
-python manage.py runserver
-```
+daphne -b 127.0.0.1 -p 8000 config.asgi:application
+Use code with caution.
 
-In another backend terminal, start a Celery worker so queued verification codes are delivered:
+2. Frontend (Chatterly frontend/)
 
-```powershell
-celery -A config worker --loglevel=info
-```
-
-The development API is available at `http://127.0.0.1:8000`. Django currently has `DEBUG=True` and SQLite configured; use production settings, a production database, secure secret management, and the Django deployment checklist before deployment.
-
-### Frontend
-
-In a separate terminal, change to `Chatterly frontend/` and run:
-
-```powershell
+bash
+cd "Chatterly frontend"
 npm install
+Use code with caution.
+Create Chatterly frontend/.env.local (optional — defaults to http://127.0.0.1:8000):
+env
+VITE_USE_MOCK=false
+VITE_API_BASE_URL=http://127.0.0.1:8000
+VITE_WS_URL=ws://127.0.0.1:8000
+Use code with caution.
+Start the Vite development server:
+bash
 npm run dev
-```
+Use code with caution.
 
-Open the address printed by Vite (normally `http://localhost:5173`). During development, Vite proxies `/api` requests to `http://127.0.0.1:8000`. Set `VITE_API_BASE_URL` only when the API is hosted at a different origin; `CORS_ALLOWED_ORIGINS` is not currently configured in Django settings, so cross-origin deployments need that backend configuration. Chat/profile demo services use mock data by default; `VITE_USE_MOCK=false` disables that mode where those services support a backend.
+Verification & Quality Checks
 
-## Authentication API
-
-All account routes are under `/api/auth/`. Requests and responses use JSON. Protected endpoints require `Authorization: Bearer <access-token>`.
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| `POST` | `/api/auth/register/` | Create an account; returns a short-lived verification token. |
-| `POST` | `/api/auth/verification/request/` | Queue an email or SMS verification code; requires the verification token. |
-| `POST` | `/api/auth/verification/confirm/` | Confirm a six-digit email or SMS code; requires the verification token. |
-| `POST` | `/api/auth/login/` | Log in with `{ "identifier": "email-or-phone", "password": "..." }`; both contacts must be verified. Returns access and refresh JWTs. |
-| `POST` | `/api/auth/token/refresh/` | Exchange a refresh token for a new access token. |
-| `POST` | `/api/auth/logout/` | Blacklist a refresh token; requires an access token and `{ "refresh": "..." }`. |
-| `GET` | `/api/auth/me/` | Return the authenticated user's profile; requires an access token. |
-| `POST` | `/api/auth/email/change/request/` | Request confirmation for a new email; requires an access token. |
-| `POST` | `/api/auth/phone/change/request/` | Request confirmation for a new phone number; requires an access token. |
-| `POST` | `/api/auth/contact/change/confirm/` | Confirm the email or phone change; requires an access token. |
-| `POST` | `/api/auth/password/change/` | Change the authenticated user's password; requires an access token. |
-| `POST` | `/api/auth/password/reset/request/` | Request a password-reset code using an email or phone identifier. |
-| `POST` | `/api/auth/password/reset/confirm/` | Reset a password using the identifier and code. |
-
-Verification codes expire after ten minutes and allow up to five attempts. A newly requested code invalidates earlier unused codes for the same purpose and channel.
-
-## Checks
-
-From `Chatterly backend/`:
-
-```powershell
+bash
+# Backend system check & test suite
+cd "Chatterly backend"
 python manage.py check
 python manage.py test
-```
 
-From `Chatterly frontend/`:
-
-```powershell
+# Frontend lint & production build
+cd "Chatterly frontend"
 npm run lint
 npm run build
-```
+Use code with caution.
+See Chatterly backend/README.md for the complete REST API, WebSocket protocol, environment variable, and deployment documentation.
