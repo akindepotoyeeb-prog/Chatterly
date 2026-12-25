@@ -1,3 +1,4 @@
+﻿import os
 import logging
 from django.utils import timezone
 from rest_framework import generics, status
@@ -83,6 +84,9 @@ class RegisterView(generics.CreateAPIView):
         serializer.is_valid(raise_exception=True)
 
         user = serializer.save()
+        if os.getenv("AUTO_VERIFY_EMAIL", "False").strip().lower() == "true":
+            user.email_verified = True
+            user.save(update_fields=["email_verified"])
 
         verification_token = VerificationToken.for_user(user)
         email_queued = True
@@ -854,3 +858,4 @@ class WebSocketTicketView(APIView):
             )
         payload = issue_ws_ticket(request.user.id)
         return Response(payload, status=status.HTTP_201_CREATED)
+
