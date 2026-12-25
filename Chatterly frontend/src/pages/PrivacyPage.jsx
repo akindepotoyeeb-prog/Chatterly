@@ -158,7 +158,7 @@ export default function PrivacyPage() {
     return () => {
       cancelled = true;
     };
-  },);
+  }, []);
 
   function handleRetryLoad() {
     setLoading(true);

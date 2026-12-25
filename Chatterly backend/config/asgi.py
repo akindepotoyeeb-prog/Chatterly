@@ -8,25 +8,24 @@ https://docs.djangoproject.com/en/6.1/howto/deployment/asgi/
 """
 
 import os
-
 from channels.routing import ProtocolTypeRouter, URLRouter
-from channels.security.websocket import AllowedHostsOriginValidator
+from channels.security.websocket import OriginValidator
+from django.conf import settings
 from django.core.asgi import get_asgi_application
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 
 django_asgi_app = get_asgi_application()
 
-from accounts.ws_auth import WebSocketTicketAuthMiddleware  # noqa: E402
-from messaging.routing import websocket_urlpatterns  # noqa: E402
+from accounts.ws_auth import WebSocketTicketAuthMiddleware
+from messaging.routing import websocket_urlpatterns
 
 application = ProtocolTypeRouter(
     {
         "http": django_asgi_app,
-        "websocket": AllowedHostsOriginValidator(
-            WebSocketTicketAuthMiddleware(
-                URLRouter(websocket_urlpatterns)
-            )
+        "websocket": OriginValidator(
+            WebSocketTicketAuthMiddleware(URLRouter(websocket_urlpatterns)),
+            settings.CORS_ALLOWED_ORIGINS,
         ),
     }
 )
