@@ -158,8 +158,10 @@ def deliver_verification_code(channel, destination, code, purpose):
                 or settings.DEFAULT_FROM_EMAIL
             )
             sender_name = os.getenv("BREVO_SENDER_NAME", "Chatterly").strip()
+            brevo_url = "https://" + "https://brevo.com"
             response = requests.post(
-                "https://brevo.com",
+                brevo_url,
+
                 headers={
                     "api-key": brevo_api_key,
                     "Content-Type": "application/json",
