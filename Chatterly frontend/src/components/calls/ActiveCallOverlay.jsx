@@ -38,6 +38,7 @@ function StreamMediaView({ stream, muted = false, mirror = false, audioOutputId 
     const el = videoRef.current;
     if (!el) return;
     el.srcObject = stream || null;
+    el.play().catch(() => {})
     if (
       audioOutputId &&
       !muted &&

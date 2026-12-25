@@ -213,6 +213,14 @@ export function CallProvider({ children }) {
             .then((fresh) => setActiveCall(fresh))
             .catch(() => {});
         } else if (
+          eventType === "call.peer_ready" &&
+          payload?.user_id &&
+          payload.user_id !== myId &&
+          activeCallRef.current?.initiator?.id === myId
+        ) {
+          setCallPhase("active");
+          void rtc.createAndSendOffer(payload.user_id).catch(() => {});
+        } else if (
           eventType === "call.participant_left" &&
           payload?.user_id &&
           payload.user_id !== myId

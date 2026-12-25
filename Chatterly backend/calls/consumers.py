@@ -59,12 +59,24 @@ class CallConsumer(AsyncJsonWebsocketConsumer):
                 },
             }
         )
+        await self.channel_layer.group_send(
+            self.room_group,
+            {
+                "type": "call.broadcast",
+                "event": "call.peer_ready",
+                "data": {
+                    "call_id": self.call_id,
+                    "user_id": self.user.id,
+                },
+            },
+        )
+
 
     async def disconnect(self, close_code):
         if hasattr(self, "room_group"):
             await self.channel_layer.group_discard(self.room_group, self.channel_name)
-        if hasattr(self, "user") and hasattr(self, "call_id"):
-            await self._cleanup_on_disconnect(self.user, self.call_id)
+        # if hasattr(self, "user") and hasattr(self, "call_id"):
+        #     await self._cleanup_on_disconnect(self.user, self.call_id)
 
     async def receive_json(self, content, **kwargs):
         if not isinstance(content, dict):

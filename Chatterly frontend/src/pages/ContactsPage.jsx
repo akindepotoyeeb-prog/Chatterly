@@ -23,6 +23,9 @@ import ErrorState from "../components/common/ErrorState.jsx";
 import EmptyState from "../components/common/EmptyState.jsx";
 import { useChatUI } from "../context/ChatContext.jsx";
 import { useToast } from "../context/ToastContext.jsx";
+import { useAuth } from "../context/AuthContext.jsx";
+import { normalizeConversation } from "../services/chatService.js";
+
 import {
   acceptFriendRequest,
   blockUser,
@@ -100,7 +103,8 @@ function PrivacyFilteredMeta({ user }) {
 export default function ContactsPage() {
   const navigate = useNavigate();
   const toast = useToast();
-  const { openChat } = useChatUI();
+  const { openChat, setConversations } = useChatUI();
+  const { user: currentUser } = useAuth();
 
   const [activeTab, setActiveTab] = useState("friends");
   const [friends, setFriends] = useState([]);
@@ -109,6 +113,9 @@ export default function ContactsPage() {
   const [blocked, setBlocked] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+
+  
+
 
   // Global user search state
   const [searchQuery, setSearchQuery] = useState("");
@@ -244,13 +251,18 @@ export default function ContactsPage() {
     return map;
   }, [outgoing]);
 
-  async function handleStartChat(user) {
-    const key = `chat-${user.id}`;
+  async function handleStartChat(person) {
+    const key = `chat-${person.id}`;
     if (busyIds[key]) return;
     setItemBusy(key, true);
     try {
-      const conversation = await getOrCreateDirectConversation(user.id);
+      const rawConv = await getOrCreateDirectConversation(person.id);
+      const conversation = normalizeConversation(rawConv, currentUser?.id);
       if (conversation?.id) {
+        setConversations((prev) => {
+          const filtered = prev.filter((c) => c.id !== conversation.id);
+          return [conversation, ...filtered];
+        });
         openChat(conversation.id);
       }
       navigate("/app");
@@ -263,6 +275,7 @@ export default function ContactsPage() {
       setItemBusy(key, false);
     }
   }
+
 
   async function handleSendRequest(user) {
     const key = `req-${user.id}`;
