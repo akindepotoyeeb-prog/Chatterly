@@ -97,7 +97,7 @@ function extractErrorMessage(data, fallback = "The request failed.") {
 
 let refreshPromise = null;
 
-async function refreshAccessToken() {
+export async function refreshAccessToken() {
   if (refreshPromise) return refreshPromise;
 
   const refresh = getRefreshToken();
