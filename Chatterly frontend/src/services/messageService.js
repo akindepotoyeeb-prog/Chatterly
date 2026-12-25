@@ -1,4 +1,12 @@
-import { API_BASE_URL, ApiError, getAccessToken, request } from "./api.js";
+import {
+  API_BASE_URL,
+  ApiError,
+  getAccessToken,
+  getRefreshToken,
+  refreshAccessToken,
+  request,
+} from "./api.js";
+
 import { getAllCachedPlaintexts, getCachedPlaintext } from "../utils/cryptoEngine.js";
 
 export const MAX_CHAT_ATTACHMENTS = 10;
@@ -245,90 +253,108 @@ export function uploadAttachmentMessage(
     onCancelReady = null,
   },
 ) {
-  return new Promise((resolve, reject) => {
-    const formData = new FormData();
-    files.forEach((f) => formData.append("files", f));
-    if (content) formData.append("content", content);
-    if (attachment_type) formData.append("attachment_type", attachment_type);
-    if (reply_to_id) formData.append("reply_to_id", reply_to_id);
-    if (client_msg_id) formData.append("client_msg_id", client_msg_id);
-    if (duration_seconds !== null && duration_seconds !== undefined) {
-      formData.append("duration_seconds", String(duration_seconds));
-    }
-    if (Array.isArray(waveform) && waveform.length > 0) {
-      formData.append("waveform", JSON.stringify(waveform));
-    }
-    if (is_encrypted) {
-      formData.append("is_encrypted", "true");
-      formData.append("encryption_version", String(encryption_version || 1));
-      if (sender_device_id) {
-        formData.append("sender_device_id", String(sender_device_id));
+  function attemptUpload(tokenOverride = null, retried = false) {
+    return new Promise((resolve, reject) => {
+      const formData = new FormData();
+      files.forEach((f) => formData.append("files", f));
+      if (content) formData.append("content", content);
+      if (attachment_type) formData.append("attachment_type", attachment_type);
+      if (reply_to_id) formData.append("reply_to_id", reply_to_id);
+      if (client_msg_id) formData.append("client_msg_id", client_msg_id);
+      if (duration_seconds !== null && duration_seconds !== undefined) {
+        formData.append("duration_seconds", String(duration_seconds));
       }
-      if (encrypted_payload) {
-        formData.append("encrypted_payload", JSON.stringify(encrypted_payload));
+      if (Array.isArray(waveform) && waveform.length > 0) {
+        formData.append("waveform", JSON.stringify(waveform));
       }
-    }
-    if (is_view_once) {
-      formData.append("is_view_once", "true");
-    }
-
-    const xhr = new XMLHttpRequest();
-    xhr.open(
-      "POST",
-      `${API_BASE_URL}/api/messages/conversations/${conversationId}/attachments/`,
-    );
-
-    const token = getAccessToken();
-    if (token) {
-      xhr.setRequestHeader("Authorization", `Bearer ${token}`);
-    }
-
-    if (typeof onCancelReady === "function") {
-      onCancelReady(() => xhr.abort());
-    }
-
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable && typeof onProgress === "function") {
-        const pct = Math.min(100, Math.round((event.loaded / event.total) * 100));
-        onProgress(pct);
+      if (is_encrypted) {
+        formData.append("is_encrypted", "true");
+        formData.append("encryption_version", String(encryption_version || 1));
+        if (sender_device_id) {
+          formData.append("sender_device_id", String(sender_device_id));
+        }
+        if (encrypted_payload) {
+          formData.append("encrypted_payload", JSON.stringify(encrypted_payload));
+        }
       }
-    };
-
-    xhr.onload = () => {
-      let parsed;
-      try {
-        parsed = xhr.responseText ? JSON.parse(xhr.responseText) : null;
-      } catch {
-        parsed = null;
+      if (is_view_once) {
+        formData.append("is_view_once", "true");
       }
 
-      if (xhr.status >= 200 && xhr.status < 300) {
-        resolve(normalizeMessage(parsed));
-        return;
-      }
-
-      const msg =
-        parsed?.detail ||
-        parsed?.error ||
-        (parsed && typeof parsed === "object"
-          ? Object.values(parsed).flat().join(" ")
-          : null) ||
-        "Attachment upload failed.";
-      reject(new ApiError(msg, xhr.status, parsed));
-    };
-
-    xhr.onerror = () => {
-      reject(
-        new ApiError("Could not reach the server. Check that Django is running."),
+      const xhr = new XMLHttpRequest();
+      xhr.open(
+        "POST",
+        `${API_BASE_URL}/api/messages/conversations/${conversationId}/attachments/`,
       );
-    };
 
-    xhr.onabort = () => {
-      reject(new ApiError("Upload cancelled.", 0));
-    };
-    xhr.send(formData);
-  });
+      const token = tokenOverride || getAccessToken();
+      if (token) {
+        xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+      }
+
+      if (typeof onCancelReady === "function") {
+        onCancelReady(() => xhr.abort());
+      }
+
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && typeof onProgress === "function") {
+          const pct = Math.min(100, Math.round((event.loaded / event.total) * 100));
+          onProgress(pct);
+        }
+      };
+
+      xhr.onload = async () => {
+        if (xhr.status === 401 && !retried && getRefreshToken()) {
+          const freshToken = await refreshAccessToken();
+          if (freshToken) {
+            try {
+              const retryRes = await attemptUpload(freshToken, true);
+              resolve(retryRes);
+            } catch (retryErr) {
+              reject(retryErr);
+            }
+            return;
+          }
+        }
+
+        let parsed;
+        try {
+          parsed = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+        } catch {
+          parsed = null;
+        }
+
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve(normalizeMessage(parsed));
+          return;
+        }
+
+        const msg =
+          parsed?.detail ||
+          parsed?.error ||
+          (parsed && typeof parsed === "object"
+            ? Object.values(parsed).flat().join(" ")
+            : null) ||
+          "Attachment upload failed.";
+        reject(new ApiError(msg, xhr.status, parsed));
+      };
+
+      xhr.onerror = () => {
+        reject(
+          new ApiError("Could not reach the server. Check your connection and try again."),
+        );
+      };
+
+      xhr.onabort = () => {
+        reject(new ApiError("Upload cancelled.", 0));
+      };
+      xhr.send(formData);
+    });
+  }
+
+  return attemptUpload();
 }
+
 
 export async function fetchAuthorizedAttachmentBlob(
   attachmentId,

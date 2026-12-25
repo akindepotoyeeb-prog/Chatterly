@@ -33,7 +33,7 @@ import {
   Video,
   EyeOff,
   Lock,
-  LockOpen,
+  // LockOpen,
   ShieldCheck,
   Timer,
   Flag,
@@ -169,7 +169,7 @@ export default function Dashboard() {
     setConversationMuted,
     hydrateDecryptedMessages,
     e2eeByConversation,
-    toggleConversationE2EE,
+    // toggleConversationE2EE,
   } = useChatUI();
 
 
@@ -236,7 +236,7 @@ export default function Dashboard() {
 
   const activeConversationId = selectedChat?.id ?? null;
 
-  const e2eeEnabled = selectedChat ? (e2eeByConversation[selectedChat.id] ?? true) : true;
+  const e2eeEnabled = selectedChat ? (e2eeByConversation[selectedChat.id] ?? false) : false;
 
   useEffect(() => {
     if (!activeConversationId) return undefined;
@@ -1180,7 +1180,7 @@ export default function Dashboard() {
                 >
                   <Info size={18} />
                 </button>
-                <button
+                {/* <button
                   type="button"
                   className={`dashboard-icon-button ${e2eeEnabled ? "is-active" : ""}`}
                   onClick={() => toggleConversationE2EE(selectedChat.id)}
@@ -1188,7 +1188,7 @@ export default function Dashboard() {
                   title={e2eeEnabled ? "E2EE enabled (click to switch)" : "E2EE off (click to enable)"}
                 >
                   {e2eeEnabled ? <Lock size={18} /> : <LockOpen size={18} />}
-                </button>
+                </button> */}
                 <button
                   type="button"
                   className="dashboard-icon-button"

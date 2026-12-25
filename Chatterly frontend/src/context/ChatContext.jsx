@@ -93,7 +93,7 @@ export function ChatProvider({ children }) {
   const toggleConversationE2EE = useCallback((conversationId) => {
     setE2eeByConversation((prev) => ({
       ...prev,
-      [conversationId]: !(prev[conversationId] ?? true),
+      [conversationId]: !(prev[conversationId] ?? false),
     }));
   }, []);
 
@@ -614,7 +614,7 @@ export function ChatProvider({ children }) {
       const clientMsgId = generateClientMsgId();
       const nowIso = new Date().toISOString();
       const me = userRef.current;
-      const useE2EE = e2eeByConvRef.current[conversationId] ?? true;
+      const useE2EE = e2eeByConvRef.current[conversationId] ?? false;
       const conv = conversationsRef.current.find((c) => c.id === conversationId);
 
       let encResult = null;

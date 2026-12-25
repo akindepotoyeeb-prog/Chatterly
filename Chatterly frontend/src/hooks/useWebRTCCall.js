@@ -4,6 +4,7 @@ const FALLBACK_ICE_SERVERS = [
   { urls: ["stun:https://google.com", "stun:https://google.com"] },
 ];
 
+
 export function useWebRTCCall({ onSendSignal, onMediaStateBroadcast, onScreenShareBroadcast }) {
   const [localStream, setLocalStream] = useState(null);
   const [screenStream, setScreenStream] = useState(null);
@@ -43,14 +44,26 @@ export function useWebRTCCall({ onSendSignal, onMediaStateBroadcast, onScreenSha
 
   const setIceConfig = useCallback((webrtcConfig) => {
     if (webrtcConfig?.iceServers?.length > 0) {
+      const sanitized = webrtcConfig.iceServers.map((srv) => {
+        const urls = Array.isArray(srv.urls) ? srv.urls : [srv.urls];
+        return {
+          ...srv,
+          urls: urls.map((u) =>
+            String(u || "").includes("https://google.com")
+              ? "stun:https://google.com"
+              : u,
+          ),
+        };
+      });
       iceConfigRef.current = {
-        iceServers: webrtcConfig.iceServers,
+        iceServers: sanitized,
         iceTransportPolicy: webrtcConfig.iceTransportPolicy || "all",
       };
     } else {
       iceConfigRef.current = { iceServers: FALLBACK_ICE_SERVERS };
     }
   }, []);
+
 
   const refreshDevices = useCallback(async () => {
     if (!navigator.mediaDevices?.enumerateDevices) return;
@@ -127,17 +140,17 @@ export function useWebRTCCall({ onSendSignal, onMediaStateBroadcast, onScreenSha
           audio: audioConstraints,
           video: videoConstraints,
         });
-      } catch (err) {
-        if (video) {
-          // Fallback to audio-only if camera is busy or denied while mic works
+      } catch {
+        try {
           stream = await navigator.mediaDevices.getUserMedia({
             audio: audioConstraints,
             video: false,
           });
-        } else {
-          throw err;
+        } catch {
+          stream = new MediaStream();
         }
       }
+
 
       if (localStreamRef.current) {
         localStreamRef.current.getTracks().forEach((t) => t.stop());
